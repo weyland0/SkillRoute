@@ -1,0 +1,98 @@
+import { useState, type ReactNode } from 'react';
+import { Link, Navigate, Outlet, Route, Routes, useNavigate } from 'react-router-dom';
+import { api, problemMessage } from '../shared/api';
+import { ChangePassword, Login, Register } from '../features/identity/AuthPages';
+import { AddEmployee, EmployeeHome, ManagerHome } from '../features/organizations/OrganizationPages';
+import { useSession } from './Session';
+
+export function App() {
+  const { loading } = useSession();
+  if (loading) return <main className="loading" role="status">Загружаем SkillRoute…</main>;
+  return (
+    <Routes>
+      <Route element={<PublicArea />}>
+        <Route path="/login" element={<Login />} />
+        <Route path="/register" element={<Register />} />
+      </Route>
+      <Route element={<PrivateArea />}>
+        <Route index element={<Home />} />
+        <Route path="/change-password" element={<ChangePassword />} />
+        <Route path="/employees/new" element={<ManagerOnly><AddEmployee /></ManagerOnly>} />
+      </Route>
+      <Route path="*" element={<Navigate to="/" replace />} />
+    </Routes>
+  );
+}
+
+function Brand() {
+  return <Link to="/" className="brand"><span className="brand-mark" aria-hidden="true">S</span>SkillRoute</Link>;
+}
+
+function PublicArea() {
+  const { user } = useSession();
+  if (user) return <Navigate to="/" replace />;
+  return (
+    <main className="entry">
+      <aside className="entry-side">
+        <Brand />
+        <div className="entry-message">
+          <h1>Рабочее пространство вашей команды</h1>
+          <p>Управляйте доступом сотрудников к корпоративному обучению.</p>
+        </div>
+      </aside>
+      <section className="entry-content"><Outlet /></section>
+    </main>
+  );
+}
+
+function PrivateArea() {
+  const { user, setUser } = useSession();
+  const navigate = useNavigate();
+  const [logoutError, setLogoutError] = useState('');
+  const [loggingOut, setLoggingOut] = useState(false);
+  if (!user) return <Navigate to="/login" replace />;
+
+  async function logout() {
+    setLoggingOut(true);
+    setLogoutError('');
+    try {
+      await api.logout();
+      setUser(null);
+      navigate('/login', { replace: true });
+    } catch (error) {
+      setLogoutError(problemMessage(error));
+    } finally {
+      setLoggingOut(false);
+    }
+  }
+
+  return (
+    <>
+      <header className="header"><div className="header-inner">
+        <Brand />
+        <nav className="account-nav" aria-label="Учётная запись">
+          <span className="account-name">{user.firstName} {user.lastName}</span>
+          {!user.mustChangePassword && <Link to="/change-password">Пароль</Link>}
+          <button type="button" className="button button-outline" onClick={logout} disabled={loggingOut}>Выйти</button>
+        </nav>
+      </div></header>
+      <main className="workspace">
+        {logoutError && <p className="notice error" role="alert">{logoutError}</p>}
+        <Outlet />
+      </main>
+    </>
+  );
+}
+
+function Home() {
+  const { user } = useSession();
+  if (!user) return null;
+  if (user.mustChangePassword) return <Navigate to="/change-password" replace />;
+  return user.role === 'manager' ? <ManagerHome user={user} /> : <EmployeeHome user={user} />;
+}
+
+function ManagerOnly({ children }: { children: ReactNode }) {
+  const { user } = useSession();
+  if (user?.mustChangePassword) return <Navigate to="/change-password" replace />;
+  return user?.role === 'manager' ? children : <Navigate to="/" replace />;
+}

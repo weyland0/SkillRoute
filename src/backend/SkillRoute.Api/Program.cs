@@ -1,0 +1,75 @@
+using System.Net;
+using System.Text.Json;
+using System.Text.Json.Serialization;
+using Microsoft.AspNetCore.DataProtection;
+using Microsoft.AspNetCore.HttpOverrides;
+using SkillRoute.Api.Http;
+using SkillRoute.Api.Modules.IdentityAndOrganizations;
+
+var builder = WebApplication.CreateBuilder(args);
+
+builder.Logging.ClearProviders();
+builder.Logging.AddJsonConsole();
+var dataProtection = builder.Services.AddDataProtection().SetApplicationName("SkillRoute");
+if (builder.Environment.IsDevelopment() && builder.Configuration["DataProtection:KeyDirectory"] is { Length: > 0 } keyDirectory)
+{
+    dataProtection.PersistKeysToFileSystem(new DirectoryInfo(keyDirectory));
+}
+
+builder.Services.AddProblemDetails(options => options.CustomizeProblemDetails = ApiProblems.Customize);
+builder.Services.ConfigureHttpJsonOptions(options =>
+    options.SerializerOptions.Converters.Add(new JsonStringEnumConverter(JsonNamingPolicy.CamelCase)));
+builder.Services.AddOpenApi(options =>
+    options.AddDocumentTransformer((document, _, _) =>
+    {
+        document.Info.Title = "SkillRoute API";
+        document.Info.Version = "Stage 1";
+        return Task.CompletedTask;
+    }));
+builder.Services.AddIdentityAndOrganizations(builder.Configuration);
+
+var app = builder.Build();
+
+if (app.Environment.IsDevelopment() && app.Configuration.GetValue<bool>("LocalHttpsProxy"))
+{
+    var forwarding = new ForwardedHeadersOptions { ForwardedHeaders = ForwardedHeaders.XForwardedProto };
+    forwarding.KnownIPNetworks.Clear();
+    forwarding.KnownProxies.Clear();
+    forwarding.KnownProxies.Add(IPAddress.Loopback);
+    forwarding.KnownProxies.Add(IPAddress.IPv6Loopback);
+    app.UseForwardedHeaders(forwarding);
+}
+
+app.UseExceptionHandler();
+app.UseStatusCodePages();
+if (!app.Environment.IsDevelopment())
+{
+    app.UseHsts();
+}
+
+app.UseHttpsRedirection();
+app.Use(async (context, next) =>
+{
+    if (context.Request.Path.StartsWithSegments("/api"))
+    {
+        context.Response.Headers.CacheControl = "no-store";
+    }
+
+    await next();
+});
+app.UseAuthentication();
+app.UseRateLimiter();
+app.UseAuthorization();
+
+if (app.Environment.IsDevelopment())
+{
+    app.MapOpenApi();
+}
+
+app.MapGet("/api/health", () => TypedResults.Ok(new { status = "ok" }))
+    .WithName("Health");
+app.MapIdentityAndOrganizations();
+
+app.Run();
+
+public partial class Program;

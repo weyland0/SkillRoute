@@ -1,0 +1,62 @@
+using Microsoft.AspNetCore.DataProtection;
+using Microsoft.AspNetCore.Hosting;
+using Microsoft.AspNetCore.Mvc.Testing;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
+using Npgsql;
+using SkillRoute.Api.Modules.IdentityAndOrganizations;
+
+namespace SkillRoute.IntegrationTests;
+
+internal sealed class PostgresFactAttribute : FactAttribute
+{
+    internal const string ConnectionVariable = "SKILLROUTE_TEST_CONNECTION";
+
+    public PostgresFactAttribute()
+    {
+        if (string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable(ConnectionVariable)))
+        {
+            Skip = "Set SKILLROUTE_TEST_CONNECTION to the separate local skillroute_test database.";
+        }
+    }
+}
+
+public sealed class PostgresApplication : WebApplicationFactory<Program>, IAsyncLifetime
+{
+    private static readonly string? TestConnection =
+        Environment.GetEnvironmentVariable(PostgresFactAttribute.ConnectionVariable);
+
+    protected override void ConfigureWebHost(IWebHostBuilder builder)
+    {
+        var database = new NpgsqlConnectionStringBuilder(TestConnection);
+        if (database.Database != "skillroute_test" ||
+            database.Host is not ("localhost" or "127.0.0.1" or "::1"))
+        {
+            throw new InvalidOperationException("Integration tests may only connect to a local skillroute_test database.");
+        }
+
+        builder.UseEnvironment("Testing");
+        builder.UseSetting("ConnectionStrings:SkillRoute", database.ConnectionString);
+        builder.UseSetting("Authentication:RequestsPerMinute", "1000");
+        builder.ConfigureServices(services =>
+            services.AddDataProtection().UseEphemeralDataProtectionProvider());
+    }
+
+    public async Task InitializeAsync()
+    {
+        if (!string.IsNullOrWhiteSpace(TestConnection))
+        {
+            await using var scope = Services.CreateAsyncScope();
+            await scope.ServiceProvider.GetRequiredService<IdentityDbContext>().Database.MigrateAsync();
+        }
+    }
+
+    async Task IAsyncLifetime.DisposeAsync() => await DisposeAsync();
+
+    internal HttpClient Browser() => CreateClient(new WebApplicationFactoryClientOptions
+    {
+        BaseAddress = new Uri("https://localhost"),
+        AllowAutoRedirect = false,
+        HandleCookies = true
+    });
+}

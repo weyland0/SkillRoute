@@ -1,0 +1,9 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/backend/SkillRoute.Api/SkillRoute.Api.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/backend/SkillRoute.UnitTests/SkillRoute.UnitTests.csproj" />
+    <Project Path="tests/backend/SkillRoute.IntegrationTests/SkillRoute.IntegrationTests.csproj" />
+  </Folder>
+</Solution>

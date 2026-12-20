@@ -4,22 +4,24 @@
 
 - Схемы модулей: `identity`, `knowledge`, `designer`, `learning`, `simulator`, `ai`. Reporting собирает отчёты через контракты этих модулей. Каждый владелец содержит свой EF Core контекст и миграции.
 - Для идентификаторов используется UUID, для времени — `timestamptz` с выдачей UTC через API, для процентов и позиций — целые числа. В таблицах ниже поля обязательны, кроме явно помеченных `?`.
-- Запись организации содержит `org_id`. Её первичный или уникальный ключ включает `(org_id, id)`. Все ссылки внутри организации включают `org_id` в составном внешнем ключе. Для членства ключ `(org_id, user_id)`. Пользователь и организация имеют глобальные идентификаторы. Сервер применяет фильтр по организации даже при поиске по UUID.
+- Запись предметного модуля содержит `org_id`. Её первичный или уникальный ключ включает `(org_id, id)`. Будущие ссылки на пользователя включают `(org_id, user_id)` и указывают на составной ключ `(OrganizationId, Id)` учётной записи. Пользователь и организация имеют глобальные UUID. Сервер применяет фильтр по организации даже при поиске по UUID.
 - Ссылки между схемами фиксируют принадлежность и существование идентификаторов. В миграциях их добавляют после создания целевой таблицы. Проверка роли, статуса, владельца и правил перехода остаётся в сценариях приложения. Межмодульные чтения выполняются через интерфейсы.
 
 ## Identity & Organizations
 
 | Таблица | Основные поля и ограничения |
 |---|---|
-| `identity.organizations` | `id`, `name`, `created_at`, `ai_allowed`, `ai_policy_updated_at?`. Доступ к внешней модели выключен по умолчанию. |
-| `identity.users` | `id`, `email`, `normalized_email` (уникальный), `display_name`, поля ASP.NET Core Identity для проверки пароля и состояния учётной записи, `created_at`. |
-| `identity.memberships` | `org_id`, `user_id`, `role` (`manager`, `employee`), `is_active`, `created_at`. Деактивация сохраняет ссылки на историю. |
+| `identity.organizations` | `Id`, `Name`, `CreatedAtUtc`. Политика ИИ добавляется на этапе AI Integration, доступ к передаче материалов по умолчанию выключен. |
+| `identity.users` | `Id`, `OrganizationId` — обязательный внешний ключ, `Email`, `NormalizedEmail` — уникальный, `FirstName`, `LastName`, `Role` (`Manager`, `Employee`), `IsActive`, `MustChangePassword`, `CreatedAtUtc`. ASP.NET Core Identity хранит хеш пароля, security stamp, concurrency stamp и состояние блокировки. |
+| `identity.user_claims`, `identity.user_logins`, `identity.user_tokens` | Служебные таблицы ASP.NET Core Identity, привязанные к пользователю. Этап 1 использует cookie-сессии, внешние поставщики входа не подключены. |
+
+`InitialIdentity` создаёт только схему Identity. У `identity.users` есть составной уникальный ключ по организации и пользователю, проверка роли и индекс для сортировки сотрудников. Удаление организации с пользователями запрещено внешним ключом. Деактивация сохраняет учётную запись и меняет security stamp. Даты создания — UTC в `timestamptz`. Временные пароли открытым текстом в БД не хранятся. Последующие схемы ниже пока спроектированы.
 
 ## Knowledge Base
 
 | Таблица | Основные поля и ограничения |
 |---|---|
-| `knowledge.documents` | `org_id`, `id`, `uploaded_by` → членство, `file_name`, `media_type`, `size_bytes`, `status` (`queued`, `processing`, `ready`, `failed`), `error_code?`, `created_at`, `processed_at?`. Для обработки — `lease_token?`, `lease_expires_at?`, `attempt_count`. |
+| `knowledge.documents` | `org_id`, `id`, `uploaded_by` → пользователь организации, `file_name`, `media_type`, `size_bytes`, `status` (`queued`, `processing`, `ready`, `failed`), `error_code?`, `created_at`, `processed_at?`. Для обработки — `lease_token?`, `lease_expires_at?`, `attempt_count`. |
 | `knowledge.document_files` | `org_id`, `document_id` → документ, `content bytea`. Один оригинал на документ, чтение содержимого отделено от операций со списками метаданных. |
 | `knowledge.document_texts` | `org_id`, `document_id` → документ, `extracted_text`, `character_count`. Один текст на готовый документ. Запись текста и переход в `ready` атомарны. |
 
@@ -29,9 +31,9 @@
 
 | Таблица | Основные поля и ограничения |
 |---|---|
-| `designer.programs` | `org_id`, `id`, `title`, `status` (`draft`, `published`), `revision`, `created_by` → членство, `created_at`, `updated_at`, `reviewed_by?` → членство, `reviewed_at?`, `published_at?`. Поля проверки и публикации заполняются совместно. |
+| `designer.programs` | `org_id`, `id`, `title`, `status` (`draft`, `published`), `revision`, `created_by` → пользователь организации, `created_at`, `updated_at`, `reviewed_by?` → пользователь организации, `reviewed_at?`, `published_at?`. Поля проверки и публикации заполняются совместно. |
 | `designer.program_sources` | `org_id`, `program_id` → программа, `document_id` → документ, `position`. Документ уникален в программе, позиция уникальна в программе. |
-| `designer.generation_jobs` | `org_id`, `id`, `program_id`, `requested_by` → членство, `base_revision`, поля фоновой операции. Частичная уникальность по программе для `queued` и `running`. |
+| `designer.generation_jobs` | `org_id`, `id`, `program_id`, `requested_by` → пользователь организации, `base_revision`, поля фоновой операции. Частичная уникальность по программе для `queued` и `running`. |
 | `designer.topics` | `org_id`, `id`, `program_id` → программа, `title`, `position`. Позиция уникальна в программе. |
 | `designer.lessons` | `org_id`, `id`, `program_id`, `topic_id` → тема этой программы, `title`, `body`, `position`. Позиция уникальна в теме. |
 | `designer.lesson_sources` | `org_id`, `program_id`, `lesson_id` → урок этой программы, `document_id` → источник этой программы. Пара урок–источник уникальна. |
@@ -47,7 +49,7 @@
 
 | Таблица | Основные поля и ограничения |
 |---|---|
-| `learning.assignments` | `org_id`, `id`, `program_id` → программа, `employee_id`, `assigned_by` → членства, `assigned_at`. Уникальная пара `(org_id, program_id, employee_id)`. |
+| `learning.assignments` | `org_id`, `id`, `program_id` → программа, `employee_id`, `assigned_by` → пользователи организации, `assigned_at`. Уникальная пара `(org_id, program_id, employee_id)`. |
 | `learning.assessment_attempts` | `org_id`, `id`, `assignment_id` → назначение, `assessment_id` → тест, `program_id`, `kind`, `score` (0–100), `submitted_at`. Уникальность по назначению и виду теста. Составные ссылки сверяют программу назначения и теста, а также вид теста. |
 | `learning.assessment_answers` | `org_id`, `attempt_id` → попытка, `assessment_id`, `question_id` → вопрос этого теста, `option_id` → вариант этого вопроса, `is_correct`. Один ответ на вопрос попытки. |
 | `learning.assessment_topic_scores` | `org_id`, `attempt_id` → попытка, `program_id`, `topic_id` → тема этой программы, `score` (0–100). Один балл на тему попытки. |
@@ -61,7 +63,7 @@
 |---|---|
 | `simulator.sessions` | `org_id`, `id`, `assignment_id` → назначение (уникально в организации), `program_id`, `scenario_id` → сценарий той же программы, `status` (`active`, `closing`, `completed`), `started_at`, `completed_at?`. |
 | `simulator.messages` | `org_id`, `id`, `session_id` → сессия, `sequence`, `speaker` (`employee`, `customer`), `text`, `created_at`, `operation_id?` → операция той же сессии. Порядок в сессии уникален. Для операции хода допускается один текст сотрудника и один ответ клиента. Начальная реплика имеет `sequence = 1` и не связана с операцией. |
-| `simulator.operations` | `org_id`, `id`, `session_id` → сессия, `kind` (`turn`, `evaluation`), `requested_by` → членство, поля фоновой операции. Частичная уникальность допускает одну активную операцию на сессию. Операция оценки уникальна на сессию. |
+| `simulator.operations` | `org_id`, `id`, `session_id` → сессия, `kind` (`turn`, `evaluation`), `requested_by` → пользователь организации, поля фоновой операции. Частичная уникальность допускает одну активную операцию на сессию. Операция оценки уникальна на сессию. |
 | `simulator.evaluations` | `org_id`, `id`, `session_id` → сессия (уникальна в организации), `scenario_id`, `operation_id` → операция оценки этой сессии, `evaluated_at`. |
 | `simulator.competency_scores` | `org_id`, `evaluation_id` → оценка, `scenario_id`, `criterion_id` → критерий этого сценария, `score` (0–100), `feedback`. Один балл на критерий оценки. |
 
