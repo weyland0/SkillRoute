@@ -7,6 +7,7 @@ using SkillRoute.Api.Modules.IdentityAndOrganizations;
 
 namespace SkillRoute.IntegrationTests;
 
+[Collection("PostgreSQL schema")]
 public sealed class IdentityFlowTests(PostgresApplication application) : IClassFixture<PostgresApplication>
 {
     private const string ManagerPassword = "Example!Pass1234";

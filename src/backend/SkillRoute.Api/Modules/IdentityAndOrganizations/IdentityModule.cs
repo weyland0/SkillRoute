@@ -74,6 +74,7 @@ internal static class IdentityModule
         services.AddAntiforgery(options =>
         {
             options.HeaderName = "X-CSRF-Token";
+            options.SuppressReadingTokenFromFormBody = true;
             options.Cookie.Name = "__Host-SkillRoute.Csrf";
             options.Cookie.Path = "/";
             options.Cookie.HttpOnly = true;
@@ -122,8 +123,9 @@ internal sealed class ValidateAntiforgery(IAntiforgery antiforgery) : IEndpointF
 {
     public async ValueTask<object?> InvokeAsync(EndpointFilterInvocationContext context, EndpointFilterDelegate next)
     {
-        if (HttpMethods.IsPost(context.HttpContext.Request.Method) ||
-            HttpMethods.IsPatch(context.HttpContext.Request.Method))
+        var method = context.HttpContext.Request.Method;
+        if (HttpMethods.IsPost(method) || HttpMethods.IsPatch(method) ||
+            HttpMethods.IsPut(method) || HttpMethods.IsDelete(method))
         {
             try
             {

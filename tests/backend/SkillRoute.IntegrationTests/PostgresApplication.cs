@@ -5,6 +5,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Npgsql;
 using SkillRoute.Api.Modules.IdentityAndOrganizations;
+using SkillRoute.Api.Modules.KnowledgeBase;
 
 namespace SkillRoute.IntegrationTests;
 
@@ -25,6 +26,7 @@ public sealed class PostgresApplication : WebApplicationFactory<Program>, IAsync
 {
     private static readonly string? TestConnection =
         Environment.GetEnvironmentVariable(PostgresFactAttribute.ConnectionVariable);
+    internal string StoragePath { get; } = Path.Combine(Path.GetTempPath(), $"skillroute-knowledge-{Guid.NewGuid():N}");
 
     protected override void ConfigureWebHost(IWebHostBuilder builder)
     {
@@ -38,8 +40,14 @@ public sealed class PostgresApplication : WebApplicationFactory<Program>, IAsync
         builder.UseEnvironment("Testing");
         builder.UseSetting("ConnectionStrings:SkillRoute", database.ConnectionString);
         builder.UseSetting("Authentication:RequestsPerMinute", "1000");
+        builder.UseSetting("KnowledgeBase:StoragePath", StoragePath);
+        builder.UseSetting("KnowledgeBase:MaxDocumentsPerOrganization", "2");
+        builder.UseSetting("KnowledgeBase:MaxTextCharacters", "8000");
+        builder.UseSetting("KnowledgeBase:MaxExpandedBytes", "32768");
+        builder.UseSetting("KnowledgeBase:PreviewCharacters", "80");
+        builder.UseSetting("KnowledgeBase:MaxFileBytes", "4096");
         builder.ConfigureServices(services =>
-            services.AddDataProtection().UseEphemeralDataProtectionProvider());
+            services.AddDataProtection().PersistKeysToFileSystem(new DirectoryInfo(Path.Combine(StoragePath, "session-keys"))));
     }
 
     public async Task InitializeAsync()
@@ -48,10 +56,15 @@ public sealed class PostgresApplication : WebApplicationFactory<Program>, IAsync
         {
             await using var scope = Services.CreateAsyncScope();
             await scope.ServiceProvider.GetRequiredService<IdentityDbContext>().Database.MigrateAsync();
+            await scope.ServiceProvider.GetRequiredService<KnowledgeDbContext>().Database.MigrateAsync();
         }
     }
 
-    async Task IAsyncLifetime.DisposeAsync() => await DisposeAsync();
+    async Task IAsyncLifetime.DisposeAsync()
+    {
+        await DisposeAsync();
+        if (Directory.Exists(StoragePath)) Directory.Delete(StoragePath, recursive: true);
+    }
 
     internal HttpClient Browser() => CreateClient(new WebApplicationFactoryClientOptions
     {

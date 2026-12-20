@@ -28,6 +28,22 @@ const messages: Record<string, string> = {
   password_change_required: 'Для продолжения смените временный пароль.',
   too_many_attempts: 'Слишком много попыток. Попробуйте позже.',
   concurrent_change: 'Данные сотрудника изменились. Обновите страницу и повторите действие.',
+  invalid_multipart: 'Выберите один файл для загрузки.',
+  invalid_file_name: 'Проверьте имя файла. Максимальная длина — 180 символов.',
+  empty_file: 'Выбранный файл пуст.',
+  file_too_large: 'Файл превышает установленный размер.',
+  unsupported_file_type: 'Загрузите действительный документ PDF или DOCX.',
+  invalid_document: 'Документ повреждён или не читается.',
+  protected_pdf: 'Снимите защиту паролем с PDF перед загрузкой.',
+  no_extractable_text: 'Не удалось извлечь текст. Возможно, документ содержит только изображения.',
+  document_limits_exceeded: 'Документ превышает лимит страниц, объёма текста или распакованных данных.',
+  document_quota_exceeded: 'Достигнут лимит документов организации. Удалите ненужный документ перед загрузкой.',
+  upload_busy: 'Сервис уже обрабатывает несколько файлов. Попробуйте чуть позже.',
+  processing_timeout: 'Файл не удалось обработать вовремя.',
+  idempotency_mismatch: 'Выберите файл заново и повторите загрузку.',
+  invalid_cursor: 'Список документов изменился. Обновите страницу.',
+  deletion_pending: 'Доступ к документу закрыт. Сервер повторит удаление файла.',
+  storage_unavailable: 'Файловое хранилище временно недоступно.',
   not_found: 'Запрошенные данные не найдены.',
   internal_error: 'Сервис временно недоступен. Попробуйте позже.',
 };
@@ -46,17 +62,22 @@ export class ApiError extends Error {
   }
 }
 
-async function request<T>(path: string, method = 'GET', body?: object): Promise<T> {
+export async function request<T>(path: string, method = 'GET', body?: object,
+  options?: { signal?: AbortSignal; uploadKey?: string; blob?: boolean }): Promise<T> {
   const headers = new Headers({ Accept: 'application/json' });
   if (method !== 'GET') {
-    const { csrfToken } = await request<{ csrfToken: string }>('/auth/csrf-token');
+    const { csrfToken } = await request<{ csrfToken: string }>('/auth/csrf-token', 'GET', undefined, { signal: options?.signal });
     headers.set('X-CSRF-Token', csrfToken);
   }
-  if (body !== undefined) headers.set('Content-Type', 'application/json');
+  if (body !== undefined && !(body instanceof FormData)) headers.set('Content-Type', 'application/json');
+  if (options?.uploadKey) headers.set('Idempotency-Key', options.uploadKey);
 
   let response: Response;
   try {
-    response = await fetch('/api' + path, { method, headers, body: body && JSON.stringify(body), credentials: 'same-origin' });
+    response = await fetch('/api' + path, {
+      method, headers, body: body instanceof FormData ? body : body && JSON.stringify(body),
+      credentials: 'same-origin', signal: options?.signal,
+    });
   } catch {
     throw new ApiError(0);
   }
@@ -68,7 +89,8 @@ async function request<T>(path: string, method = 'GET', body?: object): Promise<
     }
     throw new ApiError(response.status, problem);
   }
-  return response.status === 204 ? undefined as T : response.json() as Promise<T>;
+  if (response.status === 204) return undefined as T;
+  return (options?.blob ? response.blob() : response.json()) as Promise<T>;
 }
 
 export const api = {

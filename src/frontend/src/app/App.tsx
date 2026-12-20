@@ -3,6 +3,7 @@ import { Link, Navigate, Outlet, Route, Routes, useNavigate } from 'react-router
 import { api, problemMessage } from '../shared/api';
 import { ChangePassword, Login, Register } from '../features/identity/AuthPages';
 import { AddEmployee, EmployeeHome, ManagerHome } from '../features/organizations/OrganizationPages';
+import { DocumentDetails, KnowledgeBase } from '../features/knowledge/KnowledgePages';
 import { useSession } from './Session';
 
 export function App() {
@@ -18,6 +19,8 @@ export function App() {
         <Route index element={<Home />} />
         <Route path="/change-password" element={<ChangePassword />} />
         <Route path="/employees/new" element={<ManagerOnly><AddEmployee /></ManagerOnly>} />
+        <Route path="/documents" element={<ManagerOnly><KnowledgeBase /></ManagerOnly>} />
+        <Route path="/documents/:id" element={<ManagerOnly><DocumentDetails /></ManagerOnly>} />
       </Route>
       <Route path="*" element={<Navigate to="/" replace />} />
     </Routes>
@@ -71,6 +74,7 @@ function PrivateArea() {
       <header className="header"><div className="header-inner">
         <Brand />
         <nav className="account-nav" aria-label="Учётная запись">
+          {!user.mustChangePassword && user.role === 'manager' && <Link to="/documents">База знаний</Link>}
           <span className="account-name">{user.firstName} {user.lastName}</span>
           {!user.mustChangePassword && <Link to="/change-password">Пароль</Link>}
           <button type="button" className="button button-outline" onClick={logout} disabled={loggingOut}>Выйти</button>

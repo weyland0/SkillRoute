@@ -90,6 +90,21 @@ td:last-child, th:last-child { text-align: right; }
 .profile div { display: grid; grid-template-columns: minmax(5rem, .4fr) 1fr; gap: .6rem; padding-bottom: .7rem; border-bottom: 1px solid var(--line); }
 .profile dt { color: var(--muted); }
 .profile dd { margin: 0; overflow-wrap: anywhere; }
+.knowledge-grid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(15rem, 19rem); align-items: start; gap: 1rem; }
+.knowledge-upload h2 { font-size: 1.4rem; overflow-wrap: anywhere; }
+.knowledge-upload p { margin-top: .5rem; }
+.file-picker { position: relative; justify-items: start; cursor: pointer; }
+.file-picker input { position: absolute; width: 1px; height: 1px; min-height: 0; padding: 0; clip-path: inset(50%); }
+.file-picker input:focus-visible + .button { outline: 3px solid #148c86; outline-offset: 3px; }
+.file-picker input:disabled + .button { cursor: wait; opacity: .63; }
+.file-picker .hint { max-width: 100%; overflow-wrap: anywhere; }
+.document-link, .document-intro h1 { overflow-wrap: anywhere; }
+.document-link { font-weight: 680; }
+.document-actions, .delete-confirmation { margin-bottom: 1rem; }
+.button-danger { border-color: #e8bbb5; background: #fff4f1; color: #8c2824; }
+.button-danger:hover { background: #f9ded9; }
+.delete-confirmation p { margin-top: .6rem; }
+.document-preview { margin: 1rem 0 0; padding: 1rem; border: 1px solid var(--line); border-radius: .6rem; background: #f9fbfe; white-space: pre-wrap; overflow-wrap: anywhere; font: inherit; line-height: 1.7; }
 
 @media (max-width: 720px) {
   .entry { display: block; }
@@ -100,6 +115,7 @@ td:last-child, th:last-child { text-align: right; }
   .entry-content { padding-block: 1.75rem; }
   .account-name { display: none; }
   .panel-heading { align-items: flex-start; flex-direction: column; }
+  .knowledge-grid { grid-template-columns: minmax(0, 1fr); }
   th, td { padding-inline: .4rem; }
 }
 

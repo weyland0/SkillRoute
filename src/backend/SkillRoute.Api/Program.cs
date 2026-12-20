@@ -5,6 +5,7 @@ using Microsoft.AspNetCore.DataProtection;
 using Microsoft.AspNetCore.HttpOverrides;
 using SkillRoute.Api.Http;
 using SkillRoute.Api.Modules.IdentityAndOrganizations;
+using SkillRoute.Api.Modules.KnowledgeBase;
 
 var builder = WebApplication.CreateBuilder(args);
 
@@ -23,10 +24,11 @@ builder.Services.AddOpenApi(options =>
     options.AddDocumentTransformer((document, _, _) =>
     {
         document.Info.Title = "SkillRoute API";
-        document.Info.Version = "Stage 1";
+        document.Info.Version = "Stage 2";
         return Task.CompletedTask;
     }));
 builder.Services.AddIdentityAndOrganizations(builder.Configuration);
+builder.Services.AddKnowledgeBase(builder.Configuration);
 
 var app = builder.Build();
 
@@ -69,6 +71,7 @@ if (app.Environment.IsDevelopment())
 app.MapGet("/api/health", () => TypedResults.Ok(new { status = "ok" }))
     .WithName("Health");
 app.MapIdentityAndOrganizations();
+app.MapKnowledgeBase();
 
 app.Run();
 

@@ -2,7 +2,7 @@
 
 ## Общий формат
 
-Базовый путь — `/api`. В таблицах `…` означает этот префикс. Организацию определяет сервер по аутентифицированному пользователю. Пользователь принадлежит ровно одной организации. Раздел Identity & Organizations описывает реализованный контракт этапа 1. Остальные разделы фиксируют проект будущих модулей.
+Базовый путь — `/api`. В таблицах `…` означает этот префикс. Организацию определяет сервер по аутентифицированному пользователю. Пользователь принадлежит ровно одной организации. Identity & Organizations и Knowledge Base описывают реализованные операции. Остальные разделы фиксируют проект будущих модулей.
 
 - В запросах и ответах используется JSON с именами полей в camelCase, идентификаторами UUID в строках и датами ISO 8601 в UTC. Исключения по формату указаны у операций. Поля в описаниях обязательны. `T|null` означает обязательное поле с допустимым null. Маркер `?` означает необязательное входное поле.
 - Проектируемые списки учебных модулей используют `?limit=20&cursor=…`. Значение `limit` от 1 до 100, первый запрос не передаёт `cursor`. Ответ `Page<T> = {items: T[], nextCursor: string|null}`. Курсор непрозрачен, связан с организацией, пользователем, операцией, сортировкой и фильтрами. Некорректный курсор возвращает `400 invalid_cursor`. Сортировка по дате убывания, затем по UUID убывания, если не оговорено иное. Список сотрудников этапа 1 использует отдельно описанные `offset` и `limit`.
@@ -40,16 +40,18 @@
 
 ## Knowledge Base
 
-`Document = {id, fileName: string, mediaType: string, sizeBytes: number, status: "queued"|"processing"|"ready"|"failed", errorCode: string|null, createdAt, processedAt: timestamp|null}`.
+`Document = {id, fileName: string, fileExtension: ".pdf"|".docx", mediaType: string, sizeBytes: number, status: "ready", createdAt, processedAt}`. Публичный список содержит только обработанные документы, доступ к удаляемому документу закрывается сразу после фиксации удаления в БД.
 
 | Метод и путь | Назначение и доступ | Запрос | Успех | Дополнительные ошибки |
 |---|---|---|---|---|
-| `POST …/documents` | Загрузить источник, руководитель | `[K]`, `multipart/form-data`, одно поле `file`, файл до 10 МиБ | `202 Document`, `Location` карточки документа | `413 file_too_large`, `415 unsupported_file_type` |
-| `GET …/documents` | Показать загруженные документы, руководитель | Пагинация, `status?: Document.status` | `200 Page<Document>` | `400 invalid_request`, `400 invalid_cursor` |
-| `GET …/documents/{documentId}` | Состояние обработки, руководитель | Без тела | `200 Document` | — |
-| `GET …/documents/{documentId}/text` | Сверить учебный материал с готовым источником, руководитель | Без тела | `200 {documentId, text: string}` | `409 document_not_ready` |
+| `POST …/documents` | Загрузить и обработать источник, руководитель | `multipart/form-data`, одно поле `file`, до 10 МиБ по умолчанию, необязательный `Idempotency-Key` | `201 Document`, `Location` карточки | `400 invalid_multipart/invalid_file_name/empty_file`, `409 document_quota_exceeded/idempotency_mismatch`, `413 file_too_large`, `415 unsupported_file_type`, `422 invalid_document/protected_pdf/no_extractable_text/document_limits_exceeded/processing_timeout`, `429 upload_busy`, `500 storage_unavailable` |
+| `GET …/documents` | Показать загруженные документы, руководитель | Пагинация `limit` и `cursor` | `200 Page<Document>` | `400 invalid_request`, `400 invalid_cursor` |
+| `GET …/documents/{documentId}` | Получить метаданные, руководитель | Без тела | `200 Document` | `404 not_found` |
+| `GET …/documents/{documentId}/preview` | Получить начальный фрагмент извлечённого текста, руководитель | Без тела | `200 {documentId, text: string, characterCount: number, truncated: boolean}` | `404 not_found` |
+| `GET …/documents/{documentId}/download` | Скачать оригинал, руководитель | Без тела | `200`, PDF или DOCX как вложение | `404 not_found`, `500 storage_unavailable` |
+| `DELETE …/documents/{documentId}` | Удалить документ и оригинал, руководитель | Без тела | `204` | `404 not_found`, включая повтор после успешного удаления, `500 deletion_pending` при файловой ошибке с последующим повтором |
 
-Поддерживаются `application/pdf` и `application/vnd.openxmlformats-officedocument.wordprocessingml.document`. После приёма файл может перейти в `failed` с кодом `invalid_document`, `no_extractable_text`, `document_limits_exceeded` или `processing_failed`. Для новой загрузки после отказа нужен новый ключ.
+Загрузка завершается после извлечения текста. Ошибка обработки возвращается сразу, без создания карточки. По умолчанию фрагмент ограничен 5 000 символами. Совпадающие имя и содержимое с тем же ключом в области организации и загрузившего пользователя возвращают тот же документ, пока он хранится. После удаления ключ можно использовать для новой загрузки. Полный текст доступен через внутренний контракт `ReadReadySourcesAsync`.
 
 ## Learning Designer
 
