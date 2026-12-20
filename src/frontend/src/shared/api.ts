@@ -44,6 +44,28 @@ const messages: Record<string, string> = {
   invalid_cursor: 'Список документов изменился. Обновите страницу.',
   deletion_pending: 'Доступ к документу закрыт. Сервер повторит удаление файла.',
   storage_unavailable: 'Файловое хранилище временно недоступно.',
+  invalid_sources: 'Выберите от одного до трёх готовых документов.',
+  documents_not_ready: 'Один из источников больше не доступен. Обновите список документов.',
+  ai_context_too_large: 'Для одной генерации выбрано слишком много текста. Выберите меньше документов или более короткие материалы.',
+  ai_insufficient_sources: 'В документах недостаточно сведений для учебной программы.',
+  ai_invalid_output: 'Сгенерированные материалы не прошли проверку. Попробуйте изменить источники или цель.',
+  ai_invalid_response: 'Провайдер вернул неполный или некорректный ответ.',
+  ai_provider_rejected: 'Провайдер отклонил запрос генерации.',
+  ai_provider_auth_failed: 'Проверьте параметры доступа к GroqCloud на сервере.',
+  ai_model_unavailable: 'Настроенная модель недоступна.',
+  ai_disabled: 'Внешняя генерация не разрешена для вашей организации.',
+  ai_not_configured: 'Генерация GroqCloud не настроена.',
+  ai_rate_limited: 'Достигнут лимит GroqCloud. Повторите позже.',
+  ai_timeout: 'Генерация заняла слишком много времени. Попробуйте снова.',
+  ai_unavailable: 'ИИ-провайдер временно недоступен.',
+  generation_quota: 'Достигнут лимит запросов вашей организации. Повторите позже.',
+  generation_busy: 'Сервис уже обрабатывает запросы. Повторите чуть позже.',
+  generation_in_progress: 'Генерация для этой организации уже запущена.',
+  invalid_program: 'Проверьте заполнение программы, уроков, вопросов и ответов.',
+  revision_mismatch: 'Программа изменилась в другом окне. Обновите её перед сохранением.',
+  precondition_required: 'Обновите программу перед сохранением.',
+  invalid_state: 'Опубликованную программу нельзя редактировать или удалять.',
+  review_required: 'Подтвердите проверку учебных материалов.',
   not_found: 'Запрошенные данные не найдены.',
   internal_error: 'Сервис временно недоступен. Попробуйте позже.',
 };
@@ -63,7 +85,7 @@ export class ApiError extends Error {
 }
 
 export async function request<T>(path: string, method = 'GET', body?: object,
-  options?: { signal?: AbortSignal; uploadKey?: string; blob?: boolean }): Promise<T> {
+  options?: { signal?: AbortSignal; uploadKey?: string; blob?: boolean; revision?: number }): Promise<T> {
   const headers = new Headers({ Accept: 'application/json' });
   if (method !== 'GET') {
     const { csrfToken } = await request<{ csrfToken: string }>('/auth/csrf-token', 'GET', undefined, { signal: options?.signal });
@@ -71,6 +93,7 @@ export async function request<T>(path: string, method = 'GET', body?: object,
   }
   if (body !== undefined && !(body instanceof FormData)) headers.set('Content-Type', 'application/json');
   if (options?.uploadKey) headers.set('Idempotency-Key', options.uploadKey);
+  if (options?.revision !== undefined) headers.set('If-Match', '"' + options.revision + '"');
 
   let response: Response;
   try {

@@ -2,7 +2,7 @@
 
 ## Общий формат
 
-Базовый путь — `/api`. В таблицах `…` означает этот префикс. Организацию определяет сервер по аутентифицированному пользователю. Пользователь принадлежит ровно одной организации. Identity & Organizations и Knowledge Base описывают реализованные операции. Остальные разделы фиксируют проект будущих модулей.
+Базовый путь — `/api`. В таблицах `…` означает этот префикс. Организацию определяет сервер по аутентифицированному пользователю. Пользователь принадлежит ровно одной организации. Identity & Organizations, Knowledge Base и Learning Designer описывают реализованные операции. Остальные разделы фиксируют проект будущих модулей.
 
 - В запросах и ответах используется JSON с именами полей в camelCase, идентификаторами UUID в строках и датами ISO 8601 в UTC. Исключения по формату указаны у операций. Поля в описаниях обязательны. `T|null` означает обязательное поле с допустимым null. Маркер `?` означает необязательное входное поле.
 - Проектируемые списки учебных модулей используют `?limit=20&cursor=…`. Значение `limit` от 1 до 100, первый запрос не передаёт `cursor`. Ответ `Page<T> = {items: T[], nextCursor: string|null}`. Курсор непрозрачен, связан с организацией, пользователем, операцией, сортировкой и фильтрами. Некорректный курсор возвращает `400 invalid_cursor`. Сортировка по дате убывания, затем по UUID убывания, если не оговорено иное. Список сотрудников этапа 1 использует отдельно описанные `offset` и `limit`.
@@ -55,33 +55,25 @@
 
 ## Learning Designer
 
-- `ProgramSummary = {id, title: string, status: "draft"|"published", createdAt, updatedAt, publishedAt: timestamp|null}`
-- `Program = {program: ProgramSummary, revision: number, sourceDocumentIds: UUID[], content: Content|null, review: {reviewedById, reviewedAt}|null}`
-- `Content = {topics: Topic[], diagnostic: AssessmentDraft, final: AssessmentDraft, scenario: ScenarioDraft}`
-- `Topic = {id, title: string, lessons: LessonDraft[]}`, `LessonDraft = {id, title: string, body: string, sourceDocumentIds: UUID[]}`
-- `AssessmentDraft = {id, questions: QuestionDraft[]}`, `QuestionDraft = {id, topicId, prompt: string, options: {id, text: string}[], correctOptionId}`
-- `ScenarioDraft = {id, brief: string, customerProfile: string, openingMessage: string, criteria: {id, name: string, rubric: string}[]}`
-- `AsyncState = {status: "queued"|"running"|"succeeded"|"failed", errorCode: string|null, retryable: boolean, retryAt: timestamp|null, createdAt, updatedAt}`. `retryable` имеет смысл для `failed` и равен false в остальных состояниях. `retryAt` содержит ближайшее известное время повтора для неудачной операции с ограничением по времени. В остальных случаях поле равно null.
-- `Generation = {id, programId, operation: AsyncState}`. При успехе черновик загружается по адресу программы.
+Все операции требуют роль Manager. Организация берётся из серверного контекста. Чужой или отсутствующий идентификатор возвращает `404 not_found`.
 
-Порядок вложенных объектов задаёт порядок их массивов. В `Content` допускаются 1–8 тем,
-1–3 урока в каждой теме, 1–16 вопросов в каждом тесте, 2–5 вариантов в вопросе и 1–5 критериев симуляции. Каждый тест покрывает каждую тему. У каждого урока есть хотя бы один уникальный источник из `sourceDocumentIds` программы. Названия ограничены 160 символами, вопрос, вариант, бриф, профиль клиента, первая реплика и рубрика — 1 000 символами на поле, текст урока — 4 000 символами. Текстовые поля непустые, содержимое урока — простой текст. UUID сохраняются при редактировании существующего элемента. Для новых элементов клиент генерирует UUID, сервер проверяет уникальность и недопустимость переноса чужих идентификаторов.
+- `ProgramSummary = {id, title, description, lessonCount, status, createdAtUtc}`.
+- `Program = {id, title, description, learningObjectives, status, revision, generationModel, createdAtUtc, updatedAtUtc, publishedAtUtc, sources, lessons}`. Статус `draft` или `published`, дата публикации до этого равна null.
+- `Source = {documentId, fileName}`. Имя зафиксировано при генерации. Старый источник может быть уже удалён.
+- `Lesson = {id, sortOrder, title, content, questions}`. `Question = {id, sortOrder, text, options, correctOptionIndex, explanation}`. Варианты — строки, индекс правильного ответа начинается с 0.
+- При запросе `PUT` передаются `title`, `description`, `learningObjectives` и массивы `lessons` и `questions`. Порядок задаётся положением элементов в массивах. Для существующего элемента передаётся `id`, для нового поле опускается. Допустимы 1–4 урока, 1–3 вопроса на урок, 2–5 различных ответов на вопрос, 1–6 целей. После сохранения сервер возвращает идентификаторы и новые позиции.
 
-Ответ `Program` сопровождается `ETag: "n"`, где n равно `revision`. Для команд ниже с `If-Match` принимается один такой ETag. Изменение источников, правки материалов, успешная генерация и публикация увеличивают ревизию. Источники можно менять, пока содержание отсутствует и нет активной генерации. После отказа генерации набор источников снова доступен для редактирования. Редактирование материалов и публикация доступны после успешной генерации.
-
-| Метод и путь | Назначение и доступ | Запрос | Успех | Дополнительные ошибки |
+| Метод и путь | Назначение | Запрос | Успех | Дополнительные ошибки |
 |---|---|---|---|---|
-| `POST …/programs` | Создать пустой черновик, руководитель | `[K]`, `{title: string, sourceDocumentIds?: UUID[]}`, 0–5 различных готовых источников в порядке приоритета, по умолчанию пустой список | `201 Program`, `Location` программы | `404 not_found` (источник вне доступа), `409 documents_not_ready`, `422 invalid_program` |
-| `GET …/programs` | Список программ, руководитель | Пагинация, `status?: ProgramSummary.status` | `200 Page<ProgramSummary>` | `400 invalid_request`, `400 invalid_cursor` |
-| `GET …/programs/{programId}` | Карточка и материалы для проверки, руководитель | Без тела | `200 Program` | — |
-| `PUT …/programs/{programId}/sources` | Изменить источники пустого черновика, руководитель | `If-Match`, `{sourceDocumentIds: UUID[]}`, 0–5 различных готовых источников в порядке приоритета | `200 Program`, новый ETag при изменении | `404 not_found` (источник вне доступа), `428 precondition_required`, `412 revision_mismatch`, `409 documents_not_ready`, `409 invalid_state` (содержание уже есть либо генерация активна), `422 invalid_program` |
-| `POST …/programs/{programId}/generations` | Запустить генерацию или создать новую операцию после отказа, руководитель | `[K]`, без тела | `202 Generation`, `Location` операции | `403 ai_disabled`, `409 sources_required`, `409 generation_in_progress`, `409 invalid_state` (содержание уже существует или программа опубликована) |
-| `GET …/programs/{programId}/generations` | Найти текущие и предыдущие операции после перезагрузки страницы, руководитель | Пагинация | `200 Page<Generation>` | `400 invalid_cursor` |
-| `GET …/programs/{programId}/generations/{generationId}` | Опрос операции, руководитель | Без тела | `200 Generation` | — |
-| `PUT …/programs/{programId}` | Сохранить отредактированную программу, руководитель | `If-Match`, `{title: string, content: Content}` | `200 Program`, новый ETag | `428 precondition_required`, `412 revision_mismatch`, `409 invalid_state`, `422 invalid_content` |
-| `POST …/programs/{programId}/publish` | Опубликовать проверенную ревизию, руководитель | `[K]`, `If-Match`, `{reviewConfirmed: true}` | `200 Program`, новый ETag | `428 precondition_required`, `412 revision_mismatch`, `409 invalid_state`, `422 review_required`, `422 invalid_content` (включая недопустимый контекст симуляции) |
+| `GET …/programs/generation-settings` | Режим и доступность генерации | Без тела | `200 {provider, available, maxDocuments, maxLessons, maxQuestionsPerLesson}` | — |
+| `POST …/programs/generate` | Извлечь готовые источники и сгенерировать черновик | `{title, learningGoal?, instructions?, sourceDocumentIds: UUID[]}`, 1–3 разных источника, необязательный `Idempotency-Key` | `201 Program`, `Location`, `ETag` | `400 invalid_sources/invalid_request`, `403 ai_disabled`, `404 not_found`, `409 documents_not_ready/generation_in_progress/idempotency_mismatch`, `422 ai_context_too_large/ai_insufficient_sources/ai_invalid_output`, `429`, `502/503/504` |
+| `GET …/programs` | Список программ, новые первыми | `limit`, `cursor`, необязательный `status=draft\|published` | `200 Page<ProgramSummary>` | `400 invalid_cursor/invalid_request` |
+| `GET …/programs/{id}` | Карточка с материалами, источниками и ответами для руководителя | Без тела | `200 Program`, `ETag` | — |
+| `PUT …/programs/{id}` | Заменить содержимое черновика | Содержимое курса, `If-Match` | `200 Program`, новый `ETag` | `409 invalid_state`, `412 revision_mismatch`, `422 invalid_program`, `428 precondition_required` |
+| `POST …/programs/{id}/publish` | Утвердить проверенную ревизию | `{reviewConfirmed: true}`, `If-Match` | `200 Program`, новый `ETag` | `409 invalid_state`, `412 revision_mismatch`, `422 review_required/invalid_program`, `428 precondition_required` |
+| `DELETE …/programs/{id}` | Удалить черновик | `If-Match` | `204` | `409 invalid_state`, `412 revision_mismatch`, `428 precondition_required` |
 
-В случае потерянного ответа на `PUT` клиент перечитывает карточку. Если версия изменилась, UI даёт руководителю сверить сохранённые материалы до повторной правки.
+`ETag` имеет вид `"n"`, где n равно `revision`. Проверки публикации выполняются повторно по сохранённому содержимому. Генерация синхронна. Неуспешная попытка не записывает черновик. Успешный повтор с тем же ключом и запросом возвращает ранее созданную программу, пока она существует. Ключ ограничен автором и организацией. Заголовок `Retry-After` передаётся при известном ограничении. Диагностика, итоговое тестирование и сценарии переговоров в следующих разделах остаются проектом будущих этапов.
 
 ## Learning & Assessment
 
@@ -148,13 +140,13 @@
 
 | Владелец → потребитель | Операция и вход | Результат и семантика |
 |---|---|---|
-| Knowledge Base → Learning Designer | `ReadReadySources(organizationId, documentIds)`, 1–5 UUID в порядке выбора | `ReadySource[]` в том же порядке, где `ReadySource = {documentId, fileName, extractedText}`. Для недоступного идентификатора возвращается `not_found`, для источника в ином состоянии — `documents_not_ready`. Частичный набор не возвращается. При привязке можно проверять те же предусловия по метаданным без чтения текста. |
-| Learning Designer → Learning & Assessment | `ReadPublishedProgram(organizationId, programId)` | `{id, title, publishedAt, topics, diagnostic, final}` с проверенным содержанием в формах `Content`. Результат неизменяем, ключи тестов доступны только Backend. Для черновика — `program_not_published`, для чужого или отсутствующего UUID — `not_found`. |
-| Learning Designer → Sales Simulator | `ReadPublishedScenario(organizationId, programId)` | `ScenarioDraft` из опубликованной программы, включая стабильные идентификаторы критериев. Те же ошибки доступности. |
+| Knowledge Base → Learning Designer | `ReadReadySourcesAsync(organizationId, documentIds, token)`, Designer выбирает 1–3 UUID | `ReadySource[]` в том же порядке, где `ReadySource = {documentId, fileName, extractedText}`. Для недоступного идентификатора возвращается `not_found`, для недоступного текста — `documents_not_ready`. Частичный набор не возвращается. |
+| Learning Designer → Learning & Assessment | `PublishedCourseReader.ReadCourseAsync(organizationId, programId)` и `ReadAnswerKeyAsync(organizationId, programId)` | Первый вызов возвращает опубликованный курс с отсортированными уроками, вопросами и вариантами, без ключей. Второй возвращает `{questionId, correctOptionIndex, explanation}[]` только для серверного оценивания. Черновики и чужие UUID дают null для курса и пустой список для ключей. |
+| Learning Designer → Sales Simulator (проект) | Чтение опубликованного сценария | Сценарий и критерии оценки будут определены на этапе тренажёра. |
 | Learning & Assessment → Sales Simulator | `ReadSimulationEligibility(organizationId, assignmentId, employeeId)` | `{assignmentId, programId, eligible: boolean}`, допуск после итогового теста. Чужое назначение выглядит как `not_found`. |
 | Learning & Assessment → Reporting и API | `ListAssignmentSummaries(organizationId, paging, employeeId?, programId?)` | `Page<AssignmentSummary>`. `learningStage` — `diagnostic`, `lessons`, `final_assessment` или `simulator`, без составного статуса `completed`. Модуль применяет фильтры, порядок и курсор к назначениям до подгрузки сводок. В представлении сотрудника выборка дополнительно ограничена его идентификатором. |
 | Sales Simulator → Reporting и API | `GetSimulationSummaries(organizationId, assignmentIds)` | `SimulationSummary[]` для существующих сессий в указанном наборе. Общий этап `completed` формируется только при сохранённой оценке. Отсутствие сессии сохраняет этап Learning. |
 | Identity & Organizations → Learning & Assessment и Reporting | `GetEmployee(organizationId, userId)`, `GetUsers(organizationId, userIds)` | Назначение требует активного сотрудника. Пакетное чтение возвращает `{id, displayName, role, isActive}` по существующим учётным записям организации, включая деактивированных для исторического отчёта. |
-| Identity & Organizations → AI Integration | `CheckAiAccess(organizationId, initiatedBy, requiredRole)` | Решение об активности пользователя, его роли и политике организации. Отказ нормализуется в `ai_policy_denied` для уже принятой фоновой операции. |
+| Learning Designer → AI Integration | `ILlmClient.CompleteAsync(request, token)` после проверки роли, источников и конфигурации организации | Структурированный ответ, признак завершённости и статистика использования токенов. Транспортные ошибки преобразуются в коды SkillRoute. |
 
 Моки с теми же DTO и кодами используются для независимой разработки потребителей. Владельцы меняют внутренний контракт согласованно, по правилам [плана](IMPLEMENTATION_PLAN.md).

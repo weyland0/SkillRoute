@@ -179,7 +179,7 @@ public sealed class KnowledgeBaseTests(PostgresApplication application) : IClass
         await AssertProblem(delete, HttpStatusCode.Forbidden, "csrf_invalid");
     }
 
-    private static async Task<Guid> RegisterAsync(HttpClient client)
+    internal static async Task<Guid> RegisterAsync(HttpClient client)
     {
         var email = Guid.NewGuid().ToString("N") + "@example.test";
         using var register = await SendAsync(client, HttpMethod.Post, "/api/auth/register",
@@ -191,7 +191,7 @@ public sealed class KnowledgeBaseTests(PostgresApplication application) : IClass
         return organizationId;
     }
 
-    private static Task<HttpResponseMessage> UploadAsync(HttpClient manager, byte[] bytes, string name, Guid? key = null) =>
+    internal static Task<HttpResponseMessage> UploadAsync(HttpClient manager, byte[] bytes, string name, Guid? key = null) =>
         SendAsync(manager, HttpMethod.Post, "/api/documents", Multipart(bytes, name), key);
     private static Task<HttpResponseMessage> DeleteAsync(HttpClient manager, string uri) =>
         SendAsync(manager, HttpMethod.Delete, uri);
@@ -223,7 +223,7 @@ public sealed class KnowledgeBaseTests(PostgresApplication application) : IClass
     }
     private static Task<JsonElement> Json(HttpResponseMessage response) => response.Content.ReadFromJsonAsync<JsonElement>();
 
-    private static byte[] Docx(string text, string? last = null)
+    internal static byte[] Docx(string text, string? last = null)
     {
         using var bytes = new MemoryStream();
         using (var document = WordprocessingDocument.Create(bytes, WordprocessingDocumentType.Document))

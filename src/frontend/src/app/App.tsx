@@ -4,6 +4,8 @@ import { api, problemMessage } from '../shared/api';
 import { ChangePassword, Login, Register } from '../features/identity/AuthPages';
 import { AddEmployee, EmployeeHome, ManagerHome } from '../features/organizations/OrganizationPages';
 import { DocumentDetails, KnowledgeBase } from '../features/knowledge/KnowledgePages';
+import { ProgramList, NewProgram } from '../features/designer/ProgramPages';
+import { ProgramDetails } from '../features/designer/ProgramDetails';
 import { useSession } from './Session';
 
 export function App() {
@@ -21,6 +23,9 @@ export function App() {
         <Route path="/employees/new" element={<ManagerOnly><AddEmployee /></ManagerOnly>} />
         <Route path="/documents" element={<ManagerOnly><KnowledgeBase /></ManagerOnly>} />
         <Route path="/documents/:id" element={<ManagerOnly><DocumentDetails /></ManagerOnly>} />
+        <Route path="/programs" element={<ManagerOnly><ProgramList /></ManagerOnly>} />
+        <Route path="/programs/new" element={<ManagerOnly><NewProgram /></ManagerOnly>} />
+        <Route path="/programs/:id" element={<ManagerOnly><ProgramDetails /></ManagerOnly>} />
       </Route>
       <Route path="*" element={<Navigate to="/" replace />} />
     </Routes>
@@ -75,6 +80,7 @@ function PrivateArea() {
         <Brand />
         <nav className="account-nav" aria-label="Учётная запись">
           {!user.mustChangePassword && user.role === 'manager' && <Link to="/documents">База знаний</Link>}
+          {!user.mustChangePassword && user.role === 'manager' && <Link to="/programs">Учебные программы</Link>}
           <span className="account-name">{user.firstName} {user.lastName}</span>
           {!user.mustChangePassword && <Link to="/change-password">Пароль</Link>}
           <button type="button" className="button button-outline" onClick={logout} disabled={loggingOut}>Выйти</button>

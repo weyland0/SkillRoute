@@ -1,13 +1,13 @@
 # SkillRoute
 
-SkillRoute — веб-приложение для корпоративного обучения команд продаж. Доступны регистрация организации, кабинеты руководителя и сотрудника, управление доступом и корпоративная база знаний для руководителя.
+SkillRoute — веб-приложение для корпоративного обучения команд продаж. Доступны регистрация организации, кабинеты, корпоративная база знаний и конструктор учебных программ для руководителя.
 
 ## Структура репозитория
 
 | Путь | Назначение |
 |---|---|
 | `SkillRoute.slnx` | Solution для Backend и двух тестовых проектов |
-| `src/backend/SkillRoute.Api/` | ASP.NET Core, OpenAPI, Identity & Organizations и Knowledge Base |
+| `src/backend/SkillRoute.Api/` | ASP.NET Core, OpenAPI, Identity & Organizations, Knowledge Base, Learning Designer и AI Integration |
 | `src/frontend/` | React, TypeScript, Vite |
 | `tests/backend/` | Unit- и интеграционные тесты xUnit |
 | `docs/` | Архитектура, требования, модель данных и контракты |
@@ -34,6 +34,7 @@ SkillRoute — веб-приложение для корпоративного �
    dotnet tool restore
    dotnet ef database update --context IdentityDbContext --project src/backend/SkillRoute.Api
    dotnet ef database update --context KnowledgeDbContext --project src/backend/SkillRoute.Api
+   dotnet ef database update --context LearningDesignerDbContext --project src/backend/SkillRoute.Api
    ```
 
    Применяйте миграции в указанном порядке. Схема `knowledge` хранит связи с организациями и пользователями, метаданные документов и извлечённый текст. Бинарные оригиналы находятся в отдельном приватном каталоге.
@@ -80,6 +81,12 @@ npm run dev
 
 Раздел конфигурации `KnowledgeBase` задаёт стандартные пределы в 10 МиБ на файл, 50 документов на организацию, 100 страниц PDF, 50 МиБ распакованных данных DOCX и 200 000 символов текста. Извлечение использует [PdfPig, Apache-2.0](https://www.nuget.org/packages/PdfPig/0.1.16) и [Open XML SDK, MIT](https://www.nuget.org/packages/DocumentFormat.OpenXml/3.5.1). Одновременные загрузки ограничены. Дедлайн проверяется между операциями чтения и разбора, поскольку библиотеки не принимают токен отмены на каждом внутреннем шаге.
 
+## Учебные программы
+
+Под руководителем загрузите в «Базу знаний» короткий PDF или DOCX с текстом. В разделе «Учебные программы» нажмите «Создать программу», укажите название, выберите источники и запустите генерацию. Черновик можно отредактировать, сохранить и опубликовать после проверки. Опубликованный курс открывается для просмотра.
+
+По умолчанию выбран режим `Fake` с демонстрационными материалами. Для разрешённого подключения к GroqCloud задайте в Backend `Ai__Provider=Groq`, UUID организации в `Ai__AllowedOrganizations__0` и ключ в .NET User Secrets или в `Ai__Groq__ApiKey`. Для User Secrets используйте ключ конфигурации `Ai:Groq:ApiKey`. Убедитесь, что передача выбранных документов разрешена. [Конструктор программ](docs/AI_LEARNING_DESIGNER.md), [настройки ИИ](docs/AI_INTEGRATION.md).
+
 ## API
 
 | Метод и путь | Назначение |
@@ -95,6 +102,9 @@ npm run dev
 | `GET /api/documents`, `POST /api/documents` | Страница списка и загрузка PDF/DOCX |
 | `GET /api/documents/{id}`, `DELETE /api/documents/{id}` | Метаданные и удаление |
 | `GET /api/documents/{id}/preview`, `GET /api/documents/{id}/download` | Фрагмент извлечённого текста и скачивание оригинала |
+| `GET /api/programs`, `GET /api/programs/{id}` | Список и карточка программы для руководителя |
+| `GET /api/programs/generation-settings`, `POST /api/programs/generate` | Режим генерации и создание черновика |
+| `PUT /api/programs/{id}`, `POST /api/programs/{id}/publish`, `DELETE /api/programs/{id}` | Редактирование, публикация и удаление черновика |
 
 В режиме Development [OpenAPI](https://localhost:7043/openapi/v1.json) описывает реализованные операции. Схемы и правила доступа также описаны в [REST-контрактах](docs/API_CONTRACTS.md).
 
@@ -112,4 +122,4 @@ npm run build
 
 ## Границы этапа
 
-Knowledge Base предоставляет внутренний метод `ReadReadySourcesAsync` для получения полных текстов своей организации. Генерация программ, обучение, AI Integration, тренажёр и отчёты описаны в [плане](docs/IMPLEMENTATION_PLAN.md).
+Knowledge Base предоставляет `ReadReadySourcesAsync` для чтения текстов организации. Learning Designer предоставляет `PublishedCourseReader` для чтения опубликованных курсов. Назначение, прохождение и оценивание будут добавлены на этапе 4. [План разработки](docs/IMPLEMENTATION_PLAN.md).

@@ -6,6 +6,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Npgsql;
 using SkillRoute.Api.Modules.IdentityAndOrganizations;
 using SkillRoute.Api.Modules.KnowledgeBase;
+using SkillRoute.Api.Modules.LearningDesigner;
 
 namespace SkillRoute.IntegrationTests;
 
@@ -46,6 +47,7 @@ public sealed class PostgresApplication : WebApplicationFactory<Program>, IAsync
         builder.UseSetting("KnowledgeBase:MaxExpandedBytes", "32768");
         builder.UseSetting("KnowledgeBase:PreviewCharacters", "80");
         builder.UseSetting("KnowledgeBase:MaxFileBytes", "4096");
+        builder.UseSetting("Ai:Provider", "Fake");
         builder.ConfigureServices(services =>
             services.AddDataProtection().PersistKeysToFileSystem(new DirectoryInfo(Path.Combine(StoragePath, "session-keys"))));
     }
@@ -57,6 +59,7 @@ public sealed class PostgresApplication : WebApplicationFactory<Program>, IAsync
             await using var scope = Services.CreateAsyncScope();
             await scope.ServiceProvider.GetRequiredService<IdentityDbContext>().Database.MigrateAsync();
             await scope.ServiceProvider.GetRequiredService<KnowledgeDbContext>().Database.MigrateAsync();
+            await scope.ServiceProvider.GetRequiredService<LearningDesignerDbContext>().Database.MigrateAsync();
         }
     }
 
