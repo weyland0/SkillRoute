@@ -11,23 +11,23 @@ namespace SkillRoute.IntegrationTests;
 public sealed class LearningCoachTests(PostgresApplication application) : IClassFixture<PostgresApplication>
 {
     private const string Password = "Example!Password945";
-    private static async Task<JsonNode> Ok(HttpResponseMessage r, HttpStatusCode code = HttpStatusCode.OK)
+    internal static async Task<JsonNode> Ok(HttpResponseMessage r, HttpStatusCode code = HttpStatusCode.OK)
     { Assert.Equal(code, r.StatusCode); return (await r.Content.ReadFromJsonAsync<JsonNode>())!; }
-    private static async Task<HttpResponseMessage> Write(HttpClient c, string url, object body)
+    internal static async Task<HttpResponseMessage> Write(HttpClient c, string url, object body)
     {
         var csrf = await c.GetFromJsonAsync<JsonNode>("/api/auth/csrf-token");
         var request = new HttpRequestMessage(HttpMethod.Post, url) { Content = JsonContent.Create(body) };
         request.Headers.Add("X-CSRF-Token", csrf!["csrfToken"]!.GetValue<string>());
         return await c.SendAsync(request);
     }
-    private static async Task<(Guid Org, Guid User)> Register(HttpClient c)
+    internal static async Task<(Guid Org, Guid User)> Register(HttpClient c)
     {
         var email = Guid.NewGuid().ToString("N") + "@example.test";
         await Ok(await Write(c, "/api/auth/register", new { organizationName = "Coach tests", firstName = "Test", lastName = "Manager", email, password = Password }), HttpStatusCode.Created);
         await Ok(await Write(c, "/api/auth/login", new { email, password = Password }));
         var p = await c.GetFromJsonAsync<JsonNode>("/api/auth/me"); return (p!["organizationId"]!.GetValue<Guid>(), p["id"]!.GetValue<Guid>());
     }
-    private async Task<(HttpClient Client, Guid Id)> Employee(HttpClient manager)
+    internal async Task<(HttpClient Client, Guid Id)> Employee(HttpClient manager)
     {
         var email = Guid.NewGuid().ToString("N") + "@example.test";
         var created = await Ok(await Write(manager, "/api/employees", new { email, firstName = "Test", lastName = "Employee" }), HttpStatusCode.Created);
@@ -36,7 +36,7 @@ public sealed class LearningCoachTests(PostgresApplication application) : IClass
         await Ok(await Write(c, "/api/auth/change-password", new { currentPassword = temp, newPassword = Password }));
         return (c, created["employee"]!["id"]!.GetValue<Guid>());
     }
-    private async Task<LearningProgram> Program(Guid org, Guid user, bool published = true)
+    internal async Task<LearningProgram> Program(Guid org, Guid user, bool published = true)
     {
         var p = new LearningProgram
         {
@@ -60,8 +60,8 @@ public sealed class LearningCoachTests(PostgresApplication application) : IClass
         }
         await using var scope = application.Services.CreateAsyncScope(); var db = scope.ServiceProvider.GetRequiredService<LearningDesignerDbContext>(); db.Programs.Add(p); await db.SaveChangesAsync(); return p;
     }
-    private static object Submission(LearningProgram p, Guid? lesson = null, int option = 0, Guid? key = null) => new { attemptId = key ?? Guid.NewGuid(), answers = (lesson is null ? p.Lessons.Select(l => l.Questions[0]) : p.Lessons.Single(l => l.Id == lesson).Questions).Select(q => new { questionId = q.Id, selectedOptionIndex = option }).ToArray() };
-    private static async Task<Guid> Assign(HttpClient manager, LearningProgram p, Guid employee)
+    internal static object Submission(LearningProgram p, Guid? lesson = null, int option = 0, Guid? key = null) => new { attemptId = key ?? Guid.NewGuid(), answers = (lesson is null ? p.Lessons.Select(l => l.Questions[0]) : p.Lessons.Single(l => l.Id == lesson).Questions).Select(q => new { questionId = q.Id, selectedOptionIndex = option }).ToArray() };
+    internal static async Task<Guid> Assign(HttpClient manager, LearningProgram p, Guid employee)
     { var a = await Ok(await Write(manager, "/api/learning-assignments", new { learningProgramId = p.Id, employeeIds = new[] { employee } }), HttpStatusCode.Created); return a[0]!["id"]!.GetValue<Guid>(); }
 
     [PostgresFact]

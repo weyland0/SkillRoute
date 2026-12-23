@@ -29,7 +29,7 @@ internal sealed class AiModels
 
 internal sealed record LlmMessage(string Role, string Content);
 internal sealed record LlmRequest(string Model, IReadOnlyList<LlmMessage> Messages,
-    string SchemaName, string Schema, int MaxOutputTokens);
+    string SchemaName, string Schema, int MaxOutputTokens, bool Structured = true);
 internal sealed record LlmCompletion(string Content, string FinishReason, int? PromptTokens, int? CompletionTokens);
 
 internal interface ILlmClient

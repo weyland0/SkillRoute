@@ -22,7 +22,7 @@ internal sealed class GroqLlmClient(HttpClient http, IOptions<AiOptions> configu
 
         using var limit = CancellationTokenSource.CreateLinkedTokenSource(token);
         limit.CancelAfter(TimeSpan.FromSeconds(options.TimeoutSeconds));
-        using var schema = JsonDocument.Parse(input.Schema);
+        using var schema = JsonDocument.Parse(input.Structured ? input.Schema : "{}");
         var operation = Guid.NewGuid();
         var start = Stopwatch.GetTimestamp();
         try
@@ -37,11 +37,11 @@ internal sealed class GroqLlmClient(HttpClient http, IOptions<AiOptions> configu
                         messages = input.Messages,
                         stream = false,
                         max_completion_tokens = input.MaxOutputTokens,
-                        response_format = new
+                        response_format = input.Structured ? (object)new
                         {
                             type = "json_schema",
                             json_schema = new { name = input.SchemaName, strict = true, schema = schema.RootElement }
-                        }
+                        } : new { type = "text" }
                     })
                 };
                 message.Headers.Authorization = new AuthenticationHeaderValue("Bearer", options.Groq.ApiKey);

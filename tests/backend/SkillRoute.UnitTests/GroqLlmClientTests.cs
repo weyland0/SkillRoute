@@ -81,6 +81,21 @@ public sealed class GroqLlmClientTests
         Assert.Equal(0, handler.Calls);
     }
 
+    [Fact]
+    public async Task SendsPlainTextDialogueUsingConfiguredDialogueModelWithoutTools()
+    {
+        var handler = new Stub(async (request, token) => {
+            using var json = JsonDocument.Parse(await request.Content!.ReadAsStringAsync(token));
+            Assert.Equal("dialogue-model", json.RootElement.GetProperty("model").GetString());
+            Assert.Equal("text", json.RootElement.GetProperty("response_format").GetProperty("type").GetString());
+            Assert.False(json.RootElement.TryGetProperty("tools", out _));
+            return Response(HttpStatusCode.OK, """{"choices":[{"finish_reason":"stop","message":{"content":"Добрый день"}}]}""");
+        });
+        using var http = Http(handler);
+        var result = await Client(http).CompleteAsync(Input with { Model = "dialogue-model", Structured = false, Schema = "" }, default);
+        Assert.Equal("Добрый день", result.Content);
+    }
+
     private static GroqLlmClient Client(HttpClient http) => new(http,
         Options.Create(new AiOptions { Groq = new GroqOptions { ApiKey = "synthetic-test-value" } }),
         NullLogger<GroqLlmClient>.Instance, TimeProvider.System);

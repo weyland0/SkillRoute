@@ -2,7 +2,7 @@
 
 ## Общий формат
 
-Базовый путь — `/api`. В таблицах `…` означает этот префикс. Организацию определяет сервер по аутентифицированному пользователю. Пользователь принадлежит ровно одной организации. Identity & Organizations, Knowledge Base, Learning Designer и Learning & Assessment описывают реализованные операции. Остальные разделы фиксируют проект будущих модулей.
+Базовый путь — `/api`. В таблицах `…` означает этот префикс. Организацию определяет сервер по аутентифицированному пользователю. Пользователь принадлежит ровно одной организации. Identity & Organizations, Knowledge Base, Learning Designer Learning & Assessment и Sales Simulator описывают реализованные операции. Остальные разделы фиксируют проект будущих модулей.
 
 - В запросах и ответах используется JSON с именами полей в camelCase, идентификаторами UUID в строках и датами ISO 8601 в UTC. Исключения по формату указаны у операций. Поля в описаниях обязательны. `T|null` означает обязательное поле с допустимым null. Маркер `?` означает необязательное входное поле.
 - Проектируемые списки учебных модулей используют `?limit=20&cursor=…`. Значение `limit` от 1 до 100, первый запрос не передаёт `cursor`. Ответ `Page<T> = {items: T[], nextCursor: string|null}`. Курсор непрозрачен, связан с организацией, пользователем, операцией, сортировкой и фильтрами. Некорректный курсор возвращает `400 invalid_cursor`. Сортировка по дате убывания, затем по UUID убывания, если не оговорено иное. Списки сотрудников и назначений используют отдельно описанные `offset` и `limit`.
@@ -106,25 +106,35 @@
 
 ## Sales Simulator
 
-Ресурс сессии обозначен как `S = …/me/assignments/{assignmentId}/simulation`. Только сотрудник-владелец назначения обращается к `S` и его вложенным ресурсам. Для симуляции нужен сданный итоговый тест.
+Реализация этапа 5 заменяет первоначальный проект асинхронной единственной сессии: сценариев может быть несколько, до трёх сессий на сценарий в назначении. Для старта достаточно сохранённой диагностики. Learning Coach не меняется. Все операции требуют сессии, POST/PUT — CSRF. Все запросы ИИ синхронные, очередей и 202 нет.
 
-- `Message = {id, sequence: number, speaker: "employee"|"customer", text: string, createdAt}`
-- `Evaluation = {id, evaluatedAt, competencies: {criterionId, name: string, score, feedback: string}[]}`. Критерии идут в порядке программы.
-- `Session = {id, assignmentId, brief: string, status: "active"|"closing"|"completed", startedAt, completedAt: timestamp|null, messages: Message[], latestOperation: SimulationOperation|null, evaluation: Evaluation|null}`
-- `SimulationOperation = {id, sessionId, kind: "turn"|"evaluation", operation: AsyncState}`
+| Метод | Путь относительно `/api` | Доступ, вход и результат |
+|---|---|---|
+| POST | `/simulator/scenarios` | Manager: ScenarioInput → 201 ScenarioView |
+| GET | `/simulator/scenarios` | Manager: `programId?`, `offset=0`, `limit=20` → Page<ScenarioView> |
+| GET | `/simulator/scenarios/{id}` | Manager своей организации → ScenarioView |
+| PUT | `/simulator/scenarios/{id}` | Manager: ScenarioInput с текущей version, только draft → ScenarioView |
+| POST | `/simulator/scenarios/{id}/activate` | Manager: `{version}` → active ScenarioView |
+| POST | `/simulator/scenarios/{id}/archive` | Manager: `{version}` → archived ScenarioView |
+| GET | `/simulator/results` | Manager: `assignmentId?`, `employeeId?`, `programId?`, `offset`, `limit` → Page<SessionView> |
+| GET | `/my-learning/{assignmentId}/simulator/scenarios` | Employee-владелец после диагностики → AvailableScenario[] |
+| POST | `/simulator/sessions` | Employee: `{assignmentId,scenarioId,requestId:UUID}` → 201 SessionView, Location; повтор того же запроса возвращает ту же сессию |
+| GET | `/simulator/sessions/{id}` | Employee-владелец или Manager своей организации → SessionView |
+| POST | `/simulator/sessions/{id}/messages` | Employee-владелец: `{clientMessageId:UUID,text}` → 200 SessionView |
+| POST | `/simulator/sessions/{id}/complete` | Employee-владелец: без тела → 200 SessionView с оценкой, либо ошибка при сохранённом закрытом диалоге |
+| GET | `/simulator/sessions/{id}/evaluation` | Владелец/Manager организации → EvaluationView или null, если оценки ещё нет |
+| POST | `/simulator/sessions/{id}/evaluation/retry` | Employee-владелец, только failed, с cooldown и лимитом → SessionView |
+| GET | `/my-learning/{assignmentId}/simulator/sessions` | Employee-владелец: `offset`, `limit` → Page<SessionView> |
 
-Реплики возвращаются по порядку `sequence`. Сессия ограничена 10 ходами сотрудника и начинается опубликованной репликой клиента. Приём хода сохраняет реплику сотрудника, длина которой от 1 до 600 символов после обрезки пробельных символов. У клиента может быть только один ответ на ход. Завершение требует хотя бы одного обработанного хода и отсутствия необработанной реплики. При ошибке хода новые реплики блокируются до успешного повтора сохранённой операции. Ошибка оценки оставляет сессию в `closing`, повтор оценки использует тот же диалог.
+`ScenarioInput = {programId,title,description,employeeGoal,customerRole,situation,customerBehavior,objections:string[],openingMessage,version?}`. `ScenarioView` добавляет id, status=draft|active|archived, version. Лимиты полей описаны в [Simulator](AI_SALES_SIMULATOR.md#сценарии). `AvailableScenario = {id,title,description,employeeGoal,remainingSessions,activeSessionId:UUID|null}` не содержит скрытых условий.
 
-| Метод и путь | Назначение и доступ | Запрос | Успех | Дополнительные ошибки |
-|---|---|---|---|---|
-| `POST S` | Начать сессию, сотрудник | `[K]`, без тела | `201 Session` и `Location: S`, `200 Session` для существующей сессии | `409 stage_locked`, `403 ai_disabled` для новой сессии |
-| `GET S` | Открыть сессию, диалог и оценку, сотрудник | Без тела | `200 Session` | `404 not_found` (сессия ещё не создана) |
-| `POST S/turns` | Отправить реплику, сотрудник | `[K]`, `{text: string}` | `202 SimulationOperation`, `Location` операции | `403 ai_disabled`, `409 operation_in_progress`, `409 retry_pending`, `409 turn_limit_reached`, `409 invalid_state`, `422 invalid_message`, `422 sensitive_data_detected` |
-| `POST S/evaluation` | Завершить диалог и запустить оценку, сотрудник | `[K]`, без тела | `202 SimulationOperation`, `Location` операции | `403 ai_disabled`, `409 operation_in_progress`, `409 retry_pending`, `409 insufficient_dialogue`, `409 invalid_state` |
-| `GET S/operations/{operationId}` | Получить состояние хода или оценки, сотрудник | Без тела | `200 SimulationOperation` | — |
-| `POST S/operations/{operationId}/retry` | Повторить последнюю неудачную операцию хода или оценки, сотрудник | `[K]`, без тела | `202 SimulationOperation` с тем же id, `Location` операции | `403 ai_disabled`, `409 operation_in_progress`, `409 invalid_state` (включая `retryable: false`), `429 retry_not_ready` (до `retryAt`) |
+`Page<T> = {items:T[],nextOffset:int|null}`, limit 1–100, offset≥0, сессии сортируются по дате убывания и UUID. `SessionView = {id,assignmentId,scenarioId,programId,employeeId,employeeName,title,employeeGoal,status:active|completed|abandoned,startedAtUtc,completedAtUtc,evaluationStatus:notStarted|completed|failed,evaluationError,retryAfterUtc,evaluationAttempts,remainingMessages,remainingSessions,maxMessageCharacters,remainingEvaluationAttempts,provider,messages,evaluation}`. Снимок сценария, системные инструкции и скрытые условия исключены.
 
-После успеха операции UI перечитывает `S` для получения сообщения или оценки. Коды фоновых ошибок генерации и симуляции определены в [AI_INTEGRATION.md](AI_INTEGRATION.md).
+`messages[] = {id,sequenceNumber,role:employee|customer,content,createdAtUtc}`. `evaluation = {modelName,provider,totalScore,scorePercent,createdAtUtc,result:{criteria:[{code,score,explanation,evidenceMessageNumbers:int[]}],strengths:string[],weaknesses:string[],recommendations:string[],summary}}|null`. Все пять кодов: NeedsDiscovery, ProductPresentation, ObjectionHandling, ArgumentAccuracy, Closing. Итоговый процент вычисляет Backend, каждый балл 0–5. Все evidenceMessageNumbers должны существовать.
+
+Длина реплики сотрудника 1–1000 символов, максимум 8 реплик. Повтор clientMessageId с тем же текстом не добавляет сообщения, другой текст даёт 409. При ошибке модели весь новый ход откатывается. Complete закрывает диалог до вызова оценки; успешный повтор возвращает результат без нового оценивания. Оценка failed повторяется только через retry, по умолчанию максимум 3 зафиксированных попытки с задержкой не меньше 10 секунд и Retry-After провайдера.
+
+Ошибки: 400 `invalid_request`, `invalid_scenario`, `invalid_message`; 401/403 сессия/роль/CSRF/`ai_disabled`; 404 чужой/отсутствующий ресурс, черновик программы или недоступный сценарий; 409 `scenario_state`, `concurrent_change`, `simulation_active`, `simulation_limit`, `simulation_message_limit`, `simulation_closed`, `simulation_conflict`, `idempotency_mismatch`, `insufficient_dialogue`, `evaluation_not_retryable`, `evaluation_limit`, `evaluation_retry_later`; 422 `diagnostic_required`, `simulation_context_limit`; 429 `simulation_busy` или `ai_rate_limited`; 502 `ai_invalid_response`, `invalid_evaluation`, `ai_provider_rejected`; 503/504 — ошибки провайдера. Общий формат Problem Details сохраняется. Повторные запросы остаются ограничены текущими правами.
 
 ## Reporting
 
@@ -149,10 +159,10 @@
 |---|---|---|
 | Knowledge Base → Learning Designer | `ReadReadySourcesAsync(organizationId, documentIds, token)`, Designer выбирает 1–3 UUID | `ReadySource[]` в том же порядке, где `ReadySource = {documentId, fileName, extractedText}`. Для недоступного идентификатора возвращается `not_found`, для недоступного текста — `documents_not_ready`. Частичный набор не возвращается. |
 | Learning Designer → Learning & Assessment | `PublishedCourseReader.ReadCourseAsync(organizationId, programId)` и `ReadAnswerKeyAsync(organizationId, programId)` | Первый вызов возвращает опубликованный курс с отсортированными уроками, вопросами и вариантами, без ключей. Второй возвращает `{questionId, correctOptionIndex, explanation}[]` только для серверного оценивания. Черновики и чужие UUID дают null для курса и пустой список для ключей. |
-| Learning Designer → Sales Simulator (проект) | Чтение опубликованного сценария | Сценарий и критерии оценки будут определены на этапе тренажёра. |
-| Learning & Assessment → Sales Simulator (проект этапа 5) | `ReadSimulationEligibility(organizationId, assignmentId, employeeId)` | `{assignmentId, programId, eligible: boolean}`, будущий допуск после завершения всех тестов уроков. Чужое назначение выглядит как `not_found`. |
+| Learning Designer → Sales Simulator | `PublishedCourseReader.ReadCourseAsync(organizationId, programId, token)` | Опубликованные название, описание, цели и уроки без ключей тестов; сценарии и пять критериев принадлежат Simulator. |
+| Learning & Assessment → Sales Simulator | `LearningAssignmentReader.ReadAsync(organizationId, assignmentId, employeeId, token)` | `{id,programId,employeeId,diagnosticCompleted}` или null. Simulator требует диагностику, завершение всех уроков не нужно. |
 | Learning & Assessment → Reporting (проект) | `ListAssignmentSummaries(organizationId, paging, employeeId?, programId?)` | `Page<AssignmentSummary>`. Для этапа 4 используются `LearningCoach.ListAsync/GetAsync` и `AssignmentView` выше. Будущий агрегат Reporting будет согласован отдельно. Модуль применяет фильтры, порядок и курсор к назначениям до подгрузки сводок. В представлении сотрудника выборка дополнительно ограничена его идентификатором. |
-| Sales Simulator → Reporting и API | `GetSimulationSummaries(organizationId, assignmentIds)` | `SimulationSummary[]` для существующих сессий в указанном наборе. Общий этап `completed` формируется только при сохранённой оценке. Отсутствие сессии сохраняет этап Learning. |
+| Sales Simulator → Reporting и API | `SimulationResultsReader.ReadAsync(actor, assignmentId?, employeeId?, programId?, offset, limit, token)` | `SimulationPage<SessionView>`; организация и роль actor обязательны, Employee ограничен своим UUID. Результат Simulator не меняет завершение Learning. |
 | Identity & Organizations → Learning & Assessment | `OrganizationUsers.GetUsersAsync(organizationId, userIds, token)` | Назначение требует активного сотрудника. Пакетное чтение возвращает `{id, displayName, role, isActive}` по существующим учётным записям организации, включая деактивированных для исторического отчёта. |
 | Learning Designer → AI Integration | `ILlmClient.CompleteAsync(request, token)` после проверки роли, источников и конфигурации организации | Структурированный ответ, признак завершённости и статистика использования токенов. Транспортные ошибки преобразуются в коды SkillRoute. |
 

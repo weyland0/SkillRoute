@@ -7,6 +7,7 @@ import { DocumentDetails, KnowledgeBase } from '../features/knowledge/KnowledgeP
 import { ProgramList, NewProgram } from '../features/designer/ProgramPages';
 import { ProgramDetails } from '../features/designer/ProgramDetails';
 import { LearningList, AssignmentDetails, LessonPage, QuizPage, AssignProgram } from '../features/learning/LearningPages';
+import { ScenarioList, ScenarioEditor, PracticeHome, SimulationChat, SimulationResults } from '../features/simulator/SimulatorPages';
 import { useSession } from './Session';
 
 export function App() {
@@ -20,6 +21,12 @@ export function App() {
       </Route>
       <Route element={<PrivateArea />}>
         <Route index element={<Home />} />
+        <Route path="/simulator/scenarios" element={<ManagerOnly><ScenarioList /></ManagerOnly>} />
+        <Route path="/simulator/scenarios/new" element={<ManagerOnly><ScenarioEditor /></ManagerOnly>} />
+        <Route path="/simulator/scenarios/:id" element={<ManagerOnly><ScenarioEditor /></ManagerOnly>} />
+        <Route path="/simulator/results" element={<ManagerOnly><SimulationResults /></ManagerOnly>} />
+        <Route path="/simulator/sessions/:id" element={<LearningAccess><SimulationChat /></LearningAccess>} />
+        <Route path="/learning/:id/simulator" element={<EmployeeOnly><PracticeHome /></EmployeeOnly>} />
         <Route path="/assignments" element={<ManagerOnly><LearningList /></ManagerOnly>} />
         <Route path="/assignments/new" element={<ManagerOnly><AssignProgram /></ManagerOnly>} />
         <Route path="/assignments/:id" element={<ManagerOnly><AssignmentDetails /></ManagerOnly>} />
@@ -90,6 +97,7 @@ function PrivateArea() {
           {!user.mustChangePassword && user.role === 'manager' && <Link to="/documents">База знаний</Link>}
           {!user.mustChangePassword && user.role === 'manager' && <Link to="/programs">Учебные программы</Link>}
           {!user.mustChangePassword && user.role === 'manager' && <Link to="/assignments">Назначения</Link>}
+          {!user.mustChangePassword && user.role === 'manager' && <Link to="/simulator/scenarios">Переговоры</Link>}
           <span className="account-name">{user.firstName} {user.lastName}</span>
           {!user.mustChangePassword && <Link to="/change-password">Пароль</Link>}
           <button type="button" className="button button-outline" onClick={logout} disabled={loggingOut}>Выйти</button>
@@ -120,4 +128,9 @@ function EmployeeOnly({ children }: { children: ReactNode }) {
   const { user } = useSession();
   if (user?.mustChangePassword) return <Navigate to="/change-password" replace />;
   return user?.role === 'employee' ? children : <Navigate to="/" replace />;
+}
+
+function LearningAccess({ children }: { children: ReactNode }) {
+  const { user } = useSession();
+  return user?.mustChangePassword ? <Navigate to="/change-password" replace /> : children;
 }

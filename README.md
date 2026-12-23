@@ -36,6 +36,7 @@ SkillRoute — веб-приложение для корпоративного �
    dotnet ef database update --context KnowledgeDbContext --project src/backend/SkillRoute.Api
    dotnet ef database update --context LearningDesignerDbContext --project src/backend/SkillRoute.Api
    dotnet ef database update --context LearningDbContext --project src/backend/SkillRoute.Api
+   dotnet ef database update --context SimulatorDbContext --project src/backend/SkillRoute.Api
    ```
 
    Применяйте миграции в указанном порядке. Схема `knowledge` хранит связи с организациями и пользователями, метаданные документов и извлечённый текст. Бинарные оригиналы находятся в отдельном приватном каталоге.
@@ -137,3 +138,11 @@ npm test
 ```
 
 По умолчанию используется установленный Chrome (`SKILLROUTE_E2E_BROWSER=chrome`). Для Chromium можно выполнить `npx playwright install chromium` и задать `SKILLROUTE_E2E_BROWSER=chromium`. Без `SKILLROUTE_E2E_URL` тест явно пропускается. Сценарий создаёт синтетические данные; рабочую базу использовать нельзя. Проверка этапа 4 прошла на Node 24.24.0; установленный Node 22.21.0 вызвал ошибку Vite HMR, поэтому для воспроизведения используйте проверенный Node 24. [Технический отчёт и приёмка](docs/STAGE_4_REPORT.md).
+
+## Переговоры — этап 5
+
+Руководитель создаёт сценарий из опубликованной программы, сохраняет и активирует его. После диагностики сотрудник открывает «Практические тренировки», ведёт диалог и завершает его для оценки по пяти критериям. В разделе «Переговоры» руководитель видит сценарии и результаты команды. Учебная программа завершается по прежним правилам тестов уроков.
+
+По умолчанию используется явно обозначенный FakeLlmClient. Для GroqCloud нужны Ai:Provider=Groq, секрет Backend и разрешённая организация. Dialogue=openai/gpt-oss-20b, Primary=openai/gpt-oss-120b. Настройки Simulator: 8 сообщений до 1000 символов, 3 сессии на сценарий, 3 попытки оценки. Новые browser tests запускаются той же командой npm test с SKILLROUTE_E2E_URL на отдельной тестовой базе. Реальные ИИ-запросы не выполнялись. [Описание, API и ограничения](docs/AI_SALES_SIMULATOR.md).
+
+[Технический отчёт этапа 5 и все критерии приёмки](docs/STAGE_5_REPORT.md).

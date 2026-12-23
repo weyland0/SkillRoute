@@ -8,7 +8,7 @@ internal static class AiModule
     {
         services.AddOptions<AiOptions>().BindConfiguration("Ai")
             .Validate(options => options.Provider is "Fake" or "Groq" &&
-                options.Models.Primary.Length is > 0 and <= 120 &&
+                options.Models.Primary.Length is > 0 and <= 120 && options.Models.Dialogue.Length is > 0 and <= 120 &&
                 Uri.TryCreate(options.Groq.BaseUrl, UriKind.Absolute, out var url) &&
                 url.Scheme == "https" && url.UserInfo.Length == 0 && url.Query.Length == 0 && url.Fragment.Length == 0 &&
                 options.MaxInputBytes is >= 2500 and <= 64_000 && options.MaxOutputTokens is >= 256 and <= 8192 &&

@@ -50,17 +50,20 @@
 
 ## Sales Simulator
 
-| Таблица | Основные поля и ограничения |
+Реализован этап 5; миграция `InitialSalesSimulator` применяется после `InitialLearningCoach`, отдельная история `__SkillRouteSimulatorMigrations`.
+
+| Таблица | Содержание и ограничения |
 |---|---|
-| `simulator.sessions` | `org_id`, `id`, `assignment_id` → назначение (уникально в организации), `program_id`, `scenario_id` → сценарий той же программы, `status` (`active`, `closing`, `completed`), `started_at`, `completed_at?`. |
-| `simulator.messages` | `org_id`, `id`, `session_id` → сессия, `sequence`, `speaker` (`employee`, `customer`), `text`, `created_at`, `operation_id?` → операция той же сессии. Порядок в сессии уникален. Для операции хода допускается один текст сотрудника и один ответ клиента. Начальная реплика имеет `sequence = 1` и не связана с операцией. |
-| `simulator.operations` | `org_id`, `id`, `session_id` → сессия, `kind` (`turn`, `evaluation`), `requested_by` → пользователь организации, поля фоновой операции. Частичная уникальность допускает одну активную операцию на сессию. Операция оценки уникальна на сессию. |
-| `simulator.evaluations` | `org_id`, `id`, `session_id` → сессия (уникальна в организации), `scenario_id`, `operation_id` → операция оценки этой сессии, `evaluated_at`. |
-| `simulator.competency_scores` | `org_id`, `evaluation_id` → оценка, `scenario_id`, `criterion_id` → критерий этого сценария, `score` (0–100), `feedback`. Один балл на критерий оценки. |
+| `simulator.scenarios` | Id, OrganizationId, ProgramId, статус draft/active/archived, версия concurrency token, поля ручного сценария, UTC-дата создания. FK к программе той же организации. |
+| `simulator.sessions` | Id, OrganizationId, AssignmentId, ScenarioId, ProgramId, EmployeeId, StartRequestId; статус/даты; ScenarioSnapshot jsonb, CourseContext; состояние, число попыток, ошибка и время повтора оценки. Составные FK к программе/назначению/сценарию/сотруднику организации. Уникальный ключ старта и одна active на сотрудник–сценарий. |
+| `simulator.messages` | Id, SessionId FK, SequenceNumber, Role, Content, ClientMessageId?, CreatedAtUtc. Уникальны номер и непустой клиентский UUID в сессии. |
+| `simulator.evaluations` | Id, SessionId FK unique, ModelName, Provider, TotalScore 0–25, ScorePercent=TotalScore×4, ResultJson jsonb, CreatedAtUtc. JSON содержит пять критериев, доказательства, сильные стороны, ошибки, рекомендации и итог. |
 
-Сессия стартует с заранее опубликованной репликой клиента. При приёме нового хода сохранение реплики сотрудника и операции атомарно. Пока последний ответ не получен, допускается только повтор этой операции. При завершении диалога сессия переходит в `closing`. Итог оценки, все баллы и переход в `completed` сохраняются атомарно.
+Новый ход записывается целиком после успешного ответа модели под FOR UPDATE. Закрытие диалога сохраняется независимо от оценки. Проверенная оценка или её безопасное состояние ошибки сохраняются атомарно. Контекст неизменяем для истории. [Подробности](AI_SALES_SIMULATOR.md).
 
-## Фоновые операции, повторы и отчёты
+## Проект будущих фоновых операций, повторы и отчёты
+
+Текущий Simulator не использует фоновую очередь. Следующие положения сохраняются как проект возможного развития и не описывают этап 5.
 
 - Проектируемые `simulator.operations` имеют `status` (`queued`, `running`, `succeeded`, `failed`), `created_at`, `updated_at`, `available_at`, `attempt_count`, `lease_token?`, `lease_expires_at?`, `error_code?`, `retryable?`, `retry_not_before?`. Операции принадлежат конкретному сценарию. Токен аренды препятствует записи результата от worker с истёкшей арендой. Счётчик попыток увеличивается перед отправкой запроса. При явном повторе после `retry_not_before` симулятор атомарно сбрасывает счётчик попыток, очищает ошибку, возвращает ту же операцию в `queued` и сохраняет исходные данные хода или оценки. Уже учтённые внешние вызовы остаются в бюджете. API отдаёт `retry_not_before` как `retryAt`.
 - Модули с командами, требующими `Idempotency-Key`, владеют таблицами ключей со временем истечения, `org_id`, `actor_id`, идентификатором HTTP-операции с параметрами пути, ключом, отпечатком запроса, идентификатором результата и исходным HTTP-статусом. Уникальность задаётся областью ключа. Запись ключа и приём команды выполняются в одной транзакции. Тела запросов и ответов в таблице не сохраняются.

@@ -257,6 +257,7 @@ export function AssignmentDetails() {
       </section>
       <section className="panel">
         <h2>Уроки</h2>
+          {!manager && a.diagnosticScorePercent !== null && <p><Link className="button button-outline" to={`/learning/${id}/simulator`}>Практические тренировки</Link></p>}
         {a.lessons.map((l) => (
           <div key={l.lessonId}>
             <h3>{l.title}</h3>

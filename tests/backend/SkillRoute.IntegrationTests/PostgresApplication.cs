@@ -4,6 +4,7 @@ using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Npgsql;
+using SkillRoute.Api.Modules.SalesSimulator;
 using SkillRoute.Api.Modules.LearningAndAssessment;
 using SkillRoute.Api.Modules.IdentityAndOrganizations;
 using SkillRoute.Api.Modules.KnowledgeBase;
@@ -62,6 +63,7 @@ public sealed class PostgresApplication : WebApplicationFactory<Program>, IAsync
             await scope.ServiceProvider.GetRequiredService<KnowledgeDbContext>().Database.MigrateAsync();
             await scope.ServiceProvider.GetRequiredService<LearningDesignerDbContext>().Database.MigrateAsync();
             await scope.ServiceProvider.GetRequiredService<LearningDbContext>().Database.MigrateAsync();
+            await scope.ServiceProvider.GetRequiredService<SimulatorDbContext>().Database.MigrateAsync();
         }
     }
 
