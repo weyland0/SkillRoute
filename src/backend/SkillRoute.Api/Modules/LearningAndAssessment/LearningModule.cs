@@ -10,6 +10,7 @@ internal static class LearningModule
         services.AddDbContext<LearningDbContext>(o => o.UseNpgsql(configuration.GetConnectionString("SkillRoute"), p => p.MigrationsHistoryTable("__SkillRouteLearningMigrations")));
         services.AddScoped<LearningCoach>();
         services.AddScoped<LearningAssignmentReader>();
+        services.AddScoped<LearningReportReader>();
         services.AddSingleton<ILearningRecommendationService, LearningRecommendationService>();
         services.AddAuthorizationBuilder().AddPolicy("employee-learning", p => p.RequireAuthenticatedUser().RequireAssertion(c =>
             c.Resource is HttpContext http && http.RequestServices.GetRequiredService<AuthenticatedUser>().User is { MustChangePassword: false, Role: UserRole.Employee }));

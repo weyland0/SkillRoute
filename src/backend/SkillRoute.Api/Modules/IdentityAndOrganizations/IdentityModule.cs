@@ -25,6 +25,7 @@ internal static class IdentityModule
         services.AddScoped<AuthenticatedUser>();
         services.AddScoped<IdentityAccounts>();
         services.AddScoped<OrganizationUsers>();
+        services.AddScoped<EmployeeReportReader>();
         services.AddIdentityCore<ApplicationUser>(options =>
             {
                 options.User.RequireUniqueEmail = true;

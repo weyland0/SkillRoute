@@ -12,7 +12,7 @@ internal static class SimulatorModule
         services.AddOptions<SimulatorOptions>().BindConfiguration("Simulator").Validate(o=>o.MaxEmployeeMessages is >=1 and <=8 && o.MaxSessionsPerScenario is >=1 and <=10 &&
             o.MaxMessageCharacters is >=1 and <=1000 && o.MaxReplyCharacters is >=100 and <=4000 && o.CourseContextCharacters is >=100 and <=6000 && o.MaxContextBytes is >=8000 and <=256000 &&
             o.MaxConcurrentRequests is >=1 and <=8 && o.MaxEvaluationAttempts is >=1 and <=5 && o.EvaluationRetrySeconds is >=0 and <=3600,"Invalid Simulator configuration.").ValidateOnStart();
-        services.AddScoped<SimulationAi>();services.AddScoped<SalesSimulations>();services.AddScoped<SimulationResultsReader>();
+        services.AddScoped<SimulationAi>();services.AddScoped<SalesSimulations>();services.AddScoped<SimulationResultsReader>();services.AddScoped<SimulationReportReader>();
     }
     internal static void MapSalesSimulator(this WebApplication app)
     {

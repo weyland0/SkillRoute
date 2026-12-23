@@ -25,6 +25,7 @@ internal sealed class LearningRecommendationService : ILearningRecommendationSer
 }
 internal static class LearningRules
 {
+    internal static string AssignmentStatus(bool diagnostic, DateTimeOffset? completed) => completed != null ? "completed" : diagnostic ? "inProgress" : "notStarted";
     internal const int PassPercent = 70;
     internal const int MaxAttempts = 3;
     internal static decimal Percent(int correct, int total) => total <= 0 ? 0 : decimal.Round(100m * correct / total, 2);

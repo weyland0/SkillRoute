@@ -18,6 +18,7 @@ internal static class LearningDesignerModule
         services.AddScoped<LearningPrograms>();
         services.AddScoped<CourseGenerator>();
         services.AddScoped<PublishedCourseReader>();
+        services.AddScoped<PublishedReportReader>();
         services.AddSingleton<GenerationGate>();
     }
 

@@ -2,7 +2,7 @@
 
 ## Общий формат
 
-Базовый путь — `/api`. В таблицах `…` означает этот префикс. Организацию определяет сервер по аутентифицированному пользователю. Пользователь принадлежит ровно одной организации. Identity & Organizations, Knowledge Base, Learning Designer Learning & Assessment и Sales Simulator описывают реализованные операции. Остальные разделы фиксируют проект будущих модулей.
+Базовый путь — `/api`. В таблицах `…` означает этот префикс. Организацию определяет сервер по аутентифицированному пользователю. Пользователь принадлежит ровно одной организации. Identity & Organizations, Knowledge Base, Learning Designer Learning & Assessment, Sales Simulator и Reporting описывают реализованные операции. Остальные разделы фиксируют проект будущих модулей.
 
 - В запросах и ответах используется JSON с именами полей в camelCase, идентификаторами UUID в строках и датами ISO 8601 в UTC. Исключения по формату указаны у операций. Поля в описаниях обязательны. `T|null` означает обязательное поле с допустимым null. Маркер `?` означает необязательное входное поле.
 - Проектируемые списки учебных модулей используют `?limit=20&cursor=…`. Значение `limit` от 1 до 100, первый запрос не передаёт `cursor`. Ответ `Page<T> = {items: T[], nextCursor: string|null}`. Курсор непрозрачен, связан с организацией, пользователем, операцией, сортировкой и фильтрами. Некорректный курсор возвращает `400 invalid_cursor`. Сортировка по дате убывания, затем по UUID убывания, если не оговорено иное. Списки сотрудников и назначений используют отдельно описанные `offset` и `limit`.
@@ -138,11 +138,35 @@
 
 ## Reporting
 
-`ReportRow = {assignment: Assignment, employee: Employee, diagnosticResult: Result|null, finalResult: Result|null, evaluation: Evaluation|null}`. Исторические назначения деактивированных сотрудников входят в отчёт, пока сохраняются данные пилота. Отчёт упорядочен по времени назначения и UUID.
+Реализация этапа 6: только GET, read-only данные из существующих модулей, без ИИ-вызовов и собственной аналитической БД. Ошибки 400 invalid_request, 401 unauthenticated, 403 forbidden/password_change_required, 404 not_found; формат Problem Details общий. Чужие UUID ресурса и фильтров не раскрывают существование данных. Employee не допускается к `/reports`.
 
-| Метод и путь | Назначение и доступ | Запрос | Успех | Дополнительные ошибки |
-|---|---|---|---|---|
-| `GET …/reports/assignments` | Результаты обучения и компетенций, руководитель | Пагинация, `employeeId?: UUID`, `programId?: UUID`, фильтры применяются совместно | `200 Page<ReportRow>` | `400 invalid_request`, `400 invalid_cursor` |
+| Метод | Путь относительно `/api` | Доступ и результат |
+|---|---|---|
+| GET | `/reports/overview` | Manager → OrganizationReport |
+| GET | `/reports/programs` | Manager → Page<ProgramReportRow> |
+| GET | `/reports/programs/{id}` | Manager → ProgramReport с постраничными назначениями |
+| GET | `/reports/employees` | Manager → Page<EmployeeReportRow> |
+| GET | `/reports/employees/{id}` | Manager → EmployeeReport с постраничными назначениями |
+| GET | `/reports/assignments/{id}` | Manager → AssignmentReport |
+| GET | `/reports/sales-performance` | Manager → SalesReport |
+| GET | `/reports/employees/{id}/sales-performance` | Manager → SalesReport выбранного сотрудника |
+| GET | `/my-reports/overview` | Employee → EmployeeReport собственного сотрудника |
+| GET | `/my-reports/assignments/{id}` | Employee-владелец → AssignmentReport |
+| GET | `/my-reports/sales-performance` | Employee → собственный SalesReport |
+
+Параметры обучения: `programId?`, `employeeId?`, `status=notStarted|inProgress|completed?`. Практика: programId/employeeId, scenarioId?, evaluationStatus=notStarted|completed|failed?, fromUtc?, toUtc?. Интервал [fromUtc,toUtc) фильтрует дату начала тренировки в UTC; его нельзя путать с датами назначения/оценки. Разные группы фильтров влияют только на соответствующие показатели. Для пути `/employees/{id}` employeeId задаётся ресурсом. Employee всегда ограничен своим UUID; запрос с чужим employeeId даёт 404.
+
+Пагинация: offset=0, limit=20 (1–100), Page={items,nextOffset:int|null}. Агрегаты рассчитываются по всей отфильтрованной выборке, до пагинации. Каталоги показывают и сотрудников/опубликованные программы без назначений. Фильтр статуса не меняет размер справочника.
+
+`LearningMetrics = {assignmentCount,notStartedCount,inProgressCount,completedCount,startedCount,averageProgress?,completionRate?,diagnosticCount,averageDiagnosticScore?,testedLessonCount,averageBestTestScore?}`. Nullable значения приходят как обязательные JSON-поля с null при отсутствии выборки. `OrganizationReport={employeeCount,publishedProgramCount,learning:LearningMetrics}`. ProgramReportRow={program:{id,title,description,lessons:[{id,title}]},metrics}. EmployeeReportRow={employee:{id,firstName,lastName,email,isActive,organizationName},metrics}.
+
+ProgramReport добавляет lessons:[{lessonId,title,attemptedCount,passedCount,averageBestScore?,exhaustedCount}] и assignments:Page<AssignmentReportRow>. EmployeeReport добавляет assignments. AssignmentReportRow={assignment:{id,programId,employeeId,assignedAtUtc,completedAtUtc?,status,lessonCount,passedLessonsCount,progressPercent,diagnosticScorePercent?,diagnosticCompletedAtUtc?,averageBestTestScore?},programTitle,employeeName}.
+
+AssignmentReport={employee,program,learning:{assignment,lessons:[{id,title,status,bestScorePercent?,attemptsUsed,passedAtUtc?}],diagnosticTopics:[{lessonId,title,scorePercent,priority}],attempts:[{lessonId,number,scorePercent,passed,submittedAtUtc}]},sales:SalesReport}. История попыток не содержит правильных вариантов или ключей.
+
+SalesReport={metrics:{sessionCount,completedCount,evaluatedCount,failedCount,averageScore?,bestScore?,latest?,criteria:[{code,averageScore,sampleCount}]},criteria:[{code,name,averageScore?,sampleCount,needsPractice?}],weakSkillThreshold,history:Page<ReportSimulationRow>,scenarios:[{id,title}]}. Latest={sessionId,assignmentId,programId,employeeId,scenarioId,startedAtUtc,scorePercent,provider,result:EvaluationResult Simulator}. Рекомендации взяты из этой единственной оценки. ReportSimulationRow={id,assignmentId,programId,employeeId,scenarioId,scenarioTitle,programTitle,employeeName,startedAtUtc,completedAtUtc?,status,evaluationStatus,messageCount,scorePercent?}. Сообщения, скрытые условия и системные промпты исключены. Только завершённые успешно оценённые тренировки участвуют в средних и графике.
+
+[Формулы, выборки, округление, фильтры и ограничения](REPORTING.md).
 
 ## AI Integration
 
@@ -167,3 +191,5 @@
 | Learning Designer → AI Integration | `ILlmClient.CompleteAsync(request, token)` после проверки роли, источников и конфигурации организации | Структурированный ответ, признак завершённости и статистика использования токенов. Транспортные ошибки преобразуются в коды SkillRoute. |
 
 Моки с теми же DTO и кодами используются для независимой разработки потребителей. Владельцы меняют внутренний контракт согласованно, по правилам [плана](IMPLEMENTATION_PLAN.md).
+
+Контракты компактного чтения этапа 6: EmployeeReportReader (Identity), PublishedReportReader (Designer), LearningReportReader (Learning), SimulationReportReader (Simulator). Reporting получает только DTO и групповые статистики с обязательным ограничением организации/владельца. Исходные подробные контракты предыдущих этапов не заменяются. [Состав и семантика](REPORTING.md#источники-и-архитектура).

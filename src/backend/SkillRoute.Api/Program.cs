@@ -10,6 +10,7 @@ using SkillRoute.Api.Modules.KnowledgeBase;
 using SkillRoute.Api.Modules.LearningDesigner;
 using SkillRoute.Api.Modules.LearningAndAssessment;
 using SkillRoute.Api.Modules.SalesSimulator;
+using SkillRoute.Api.Modules.Reporting;
 
 var builder = WebApplication.CreateBuilder(args);
 
@@ -28,7 +29,7 @@ builder.Services.AddOpenApi(options =>
     options.AddDocumentTransformer((document, _, _) =>
     {
         document.Info.Title = "SkillRoute API";
-        document.Info.Version = "Stage 5";
+        document.Info.Version = "Stage 6";
         return Task.CompletedTask;
     }));
 builder.Services.AddIdentityAndOrganizations(builder.Configuration);
@@ -37,6 +38,7 @@ builder.Services.AddAiIntegration();
 builder.Services.AddLearningDesigner(builder.Configuration);
 builder.Services.AddLearningCoach(builder.Configuration);
 builder.Services.AddSalesSimulator(builder.Configuration);
+builder.Services.AddReporting();
 
 var app = builder.Build();
 
@@ -83,6 +85,7 @@ app.MapKnowledgeBase();
 app.MapLearningDesigner();
 app.MapLearningCoach();
 app.MapSalesSimulator();
+app.MapReporting();
 
 app.Run();
 

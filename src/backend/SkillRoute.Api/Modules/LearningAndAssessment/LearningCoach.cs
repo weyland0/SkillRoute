@@ -142,7 +142,7 @@ internal sealed class LearningCoach(LearningDbContext db, PublishedCourseReader 
             ReadAnswers(x).Select(answer => { var k = key.Single(k => k.QuestionId == answer.QuestionId); return new ReviewedAnswer(answer.QuestionId,
                 answer.SelectedOptionIndex, answer.IsCorrect, k.CorrectOptionIndex, k.Explanation); }).ToArray())).ToArray();
         return new(a.Id, a.LearningProgramId, a.EmployeeId, employee?.DisplayName ?? "Сотрудник", c.Title, c.Description, c.LearningObjectives,
-            a.AssignedAtUtc, a.CompletedAtUtc, a.CompletedAtUtc is not null ? "completed" : diagnostic is not null ? "inProgress" : "notStarted",
+            a.AssignedAtUtc, a.CompletedAtUtc, LearningRules.AssignmentStatus(diagnostic is not null, a.CompletedAtUtc),
             LearningRules.Percent(lessons.Count(l => l.Status == "passed"), lessons.Length), diagnostic is null ? null : LearningRules.Percent(diagnostic.CorrectCount, diagnostic.TotalCount),
             lessons, diagnostic is null ? [] : recommendations.Recommend(c, ReadAnswers(diagnostic)), history, LearningRules.PassPercent, LearningRules.MaxAttempts);
     }

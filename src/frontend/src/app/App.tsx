@@ -8,6 +8,7 @@ import { ProgramList, NewProgram } from '../features/designer/ProgramPages';
 import { ProgramDetails } from '../features/designer/ProgramDetails';
 import { LearningList, AssignmentDetails, LessonPage, QuizPage, AssignProgram } from '../features/learning/LearningPages';
 import { ScenarioList, ScenarioEditor, PracticeHome, SimulationChat, SimulationResults } from '../features/simulator/SimulatorPages';
+import { AnalyticsHome, ReportIndex, ProgramReportPage, EmployeeReportPage, AssignmentReportPage, SalesReportPage } from '../features/reporting/ReportPages';
 import { useSession } from './Session';
 
 export function App() {
@@ -21,6 +22,15 @@ export function App() {
       </Route>
       <Route element={<PrivateArea />}>
         <Route index element={<Home />} />
+        <Route path="/reports" element={<ManagerOnly><AnalyticsHome /></ManagerOnly>} />
+        <Route path="/reports/programs" element={<ManagerOnly><ReportIndex kind="programs" /></ManagerOnly>} />
+        <Route path="/reports/employees" element={<ManagerOnly><ReportIndex kind="employees" /></ManagerOnly>} />
+        <Route path="/reports/programs/:id" element={<ManagerOnly><ProgramReportPage /></ManagerOnly>} />
+        <Route path="/reports/employees/:id" element={<ManagerOnly><EmployeeReportPage /></ManagerOnly>} />
+        <Route path="/reports/assignments/:id" element={<ManagerOnly><AssignmentReportPage /></ManagerOnly>} />
+        <Route path="/reports/sales-performance" element={<ManagerOnly><SalesReportPage /></ManagerOnly>} />
+        <Route path="/my-results" element={<EmployeeOnly><EmployeeReportPage own /></EmployeeOnly>} />
+        <Route path="/my-results/assignments/:id" element={<EmployeeOnly><AssignmentReportPage own /></EmployeeOnly>} />
         <Route path="/simulator/scenarios" element={<ManagerOnly><ScenarioList /></ManagerOnly>} />
         <Route path="/simulator/scenarios/new" element={<ManagerOnly><ScenarioEditor /></ManagerOnly>} />
         <Route path="/simulator/scenarios/:id" element={<ManagerOnly><ScenarioEditor /></ManagerOnly>} />
@@ -98,6 +108,7 @@ function PrivateArea() {
           {!user.mustChangePassword && user.role === 'manager' && <Link to="/programs">Учебные программы</Link>}
           {!user.mustChangePassword && user.role === 'manager' && <Link to="/assignments">Назначения</Link>}
           {!user.mustChangePassword && user.role === 'manager' && <Link to="/simulator/scenarios">Переговоры</Link>}
+          {!user.mustChangePassword && <Link to={user.role === 'manager' ? '/reports' : '/my-results'}>{user.role === 'manager' ? 'Аналитика' : 'Мои результаты'}</Link>}
           <span className="account-name">{user.firstName} {user.lastName}</span>
           {!user.mustChangePassword && <Link to="/change-password">Пароль</Link>}
           <button type="button" className="button button-outline" onClick={logout} disabled={loggingOut}>Выйти</button>
