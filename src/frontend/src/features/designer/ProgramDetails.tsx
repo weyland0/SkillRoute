@@ -142,7 +142,7 @@ export function ProgramDetails() {
         <ul className="program-sources">{program.sources.map(source =>
           <li key={source.documentId}><Link to={'/documents/' + source.documentId}>{source.fileName}</Link></li>)}</ul>
       </section>
-      {program.status === 'published' ? <Published program={program} /> :
+      {program.status === 'published' ? <><Link className="button button-primary" to={"/assignments/new?programId=" + program.id}>Назначить сотрудникам</Link><Published program={program} /></> :
         <form className="form" onSubmit={save}>
           <fieldset className="panel designer-fieldset" disabled={!!busy}>
             <legend>Общие сведения</legend>

@@ -2,10 +2,11 @@ import { useState, type ReactNode } from 'react';
 import { Link, Navigate, Outlet, Route, Routes, useNavigate } from 'react-router-dom';
 import { api, problemMessage } from '../shared/api';
 import { ChangePassword, Login, Register } from '../features/identity/AuthPages';
-import { AddEmployee, EmployeeHome, ManagerHome } from '../features/organizations/OrganizationPages';
+import { AddEmployee, ManagerHome } from '../features/organizations/OrganizationPages';
 import { DocumentDetails, KnowledgeBase } from '../features/knowledge/KnowledgePages';
 import { ProgramList, NewProgram } from '../features/designer/ProgramPages';
 import { ProgramDetails } from '../features/designer/ProgramDetails';
+import { LearningList, AssignmentDetails, LessonPage, QuizPage, AssignProgram } from '../features/learning/LearningPages';
 import { useSession } from './Session';
 
 export function App() {
@@ -19,6 +20,13 @@ export function App() {
       </Route>
       <Route element={<PrivateArea />}>
         <Route index element={<Home />} />
+        <Route path="/assignments" element={<ManagerOnly><LearningList /></ManagerOnly>} />
+        <Route path="/assignments/new" element={<ManagerOnly><AssignProgram /></ManagerOnly>} />
+        <Route path="/assignments/:id" element={<ManagerOnly><AssignmentDetails /></ManagerOnly>} />
+        <Route path="/learning/:id" element={<EmployeeOnly><AssignmentDetails /></EmployeeOnly>} />
+        <Route path="/learning/:id/diagnostic" element={<EmployeeOnly><QuizPage /></EmployeeOnly>} />
+        <Route path="/learning/:id/lessons/:lessonId" element={<EmployeeOnly><LessonPage /></EmployeeOnly>} />
+        <Route path="/learning/:id/lessons/:lessonId/quiz" element={<EmployeeOnly><QuizPage /></EmployeeOnly>} />
         <Route path="/change-password" element={<ChangePassword />} />
         <Route path="/employees/new" element={<ManagerOnly><AddEmployee /></ManagerOnly>} />
         <Route path="/documents" element={<ManagerOnly><KnowledgeBase /></ManagerOnly>} />
@@ -81,6 +89,7 @@ function PrivateArea() {
         <nav className="account-nav" aria-label="Учётная запись">
           {!user.mustChangePassword && user.role === 'manager' && <Link to="/documents">База знаний</Link>}
           {!user.mustChangePassword && user.role === 'manager' && <Link to="/programs">Учебные программы</Link>}
+          {!user.mustChangePassword && user.role === 'manager' && <Link to="/assignments">Назначения</Link>}
           <span className="account-name">{user.firstName} {user.lastName}</span>
           {!user.mustChangePassword && <Link to="/change-password">Пароль</Link>}
           <button type="button" className="button button-outline" onClick={logout} disabled={loggingOut}>Выйти</button>
@@ -98,11 +107,17 @@ function Home() {
   const { user } = useSession();
   if (!user) return null;
   if (user.mustChangePassword) return <Navigate to="/change-password" replace />;
-  return user.role === 'manager' ? <ManagerHome user={user} /> : <EmployeeHome user={user} />;
+  return user.role === 'manager' ? <ManagerHome user={user} /> : <LearningList />;
 }
 
 function ManagerOnly({ children }: { children: ReactNode }) {
   const { user } = useSession();
   if (user?.mustChangePassword) return <Navigate to="/change-password" replace />;
   return user?.role === 'manager' ? children : <Navigate to="/" replace />;
+}
+
+function EmployeeOnly({ children }: { children: ReactNode }) {
+  const { user } = useSession();
+  if (user?.mustChangePassword) return <Navigate to="/change-password" replace />;
+  return user?.role === 'employee' ? children : <Navigate to="/" replace />;
 }

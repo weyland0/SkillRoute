@@ -24,6 +24,7 @@ internal static class IdentityModule
         services.AddSingleton(TimeProvider.System);
         services.AddScoped<AuthenticatedUser>();
         services.AddScoped<IdentityAccounts>();
+        services.AddScoped<OrganizationUsers>();
         services.AddIdentityCore<ApplicationUser>(options =>
             {
                 options.User.RequireUniqueEmail = true;

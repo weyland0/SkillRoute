@@ -1,13 +1,13 @@
 # SkillRoute
 
-SkillRoute — веб-приложение для корпоративного обучения команд продаж. Доступны регистрация организации, кабинеты, корпоративная база знаний и конструктор учебных программ для руководителя.
+SkillRoute — веб-приложение для корпоративного обучения команд продаж. Доступны регистрация организации, кабинеты, корпоративная база знаний конструктор учебных программ и AI Learning Coach: назначения, диагностика, уроки, тестирование и прогресс.
 
 ## Структура репозитория
 
 | Путь | Назначение |
 |---|---|
 | `SkillRoute.slnx` | Solution для Backend и двух тестовых проектов |
-| `src/backend/SkillRoute.Api/` | ASP.NET Core, OpenAPI, Identity & Organizations, Knowledge Base, Learning Designer и AI Integration |
+| `src/backend/SkillRoute.Api/` | ASP.NET Core, OpenAPI, Identity & Organizations, Knowledge Base, Learning Designer, Learning & Assessment и AI Integration |
 | `src/frontend/` | React, TypeScript, Vite |
 | `tests/backend/` | Unit- и интеграционные тесты xUnit |
 | `docs/` | Архитектура, требования, модель данных и контракты |
@@ -35,6 +35,7 @@ SkillRoute — веб-приложение для корпоративного �
    dotnet ef database update --context IdentityDbContext --project src/backend/SkillRoute.Api
    dotnet ef database update --context KnowledgeDbContext --project src/backend/SkillRoute.Api
    dotnet ef database update --context LearningDesignerDbContext --project src/backend/SkillRoute.Api
+   dotnet ef database update --context LearningDbContext --project src/backend/SkillRoute.Api
    ```
 
    Применяйте миграции в указанном порядке. Схема `knowledge` хранит связи с организациями и пользователями, метаданные документов и извлечённый текст. Бинарные оригиналы находятся в отдельном приватном каталоге.
@@ -123,3 +124,16 @@ npm run build
 ## Границы этапа
 
 Knowledge Base предоставляет `ReadReadySourcesAsync` для чтения текстов организации. Learning Designer предоставляет `PublishedCourseReader` для чтения опубликованных курсов. Назначение, прохождение и оценивание будут добавлены на этапе 4. [План разработки](docs/IMPLEMENTATION_PLAN.md).
+
+## Обучение — этап 4
+
+Руководитель открывает опубликованную программу и выбирает «Назначить сотрудникам». Назначения и результаты доступны в разделе «Назначения». Сотрудник после входа видит свои программы, проходит диагностику, получает рекомендации и сдаёт тест каждого урока. Порог — 70%, максимум три попытки. После всех успешных тестов программа автоматически завершается. История и прогресс сохраняются в PostgreSQL. Отдельные запросы к GroqCloud не выполняются. [Описание, API и ограничения](docs/AI_LEARNING_COACH.md).
+
+Браузерные проверки Learning Coach используют встроенный `node:test` и Playwright как драйвер. Запускайте только локальное приложение с `Ai:Provider=Fake`, отдельной `skillroute_test` и применёнными миграциями. При запущенных Backend/Frontend выполните из `src/frontend`:
+
+```powershell
+$env:SKILLROUTE_E2E_URL = 'https://localhost:5173'
+npm test
+```
+
+По умолчанию используется установленный Chrome (`SKILLROUTE_E2E_BROWSER=chrome`). Для Chromium можно выполнить `npx playwright install chromium` и задать `SKILLROUTE_E2E_BROWSER=chromium`. Без `SKILLROUTE_E2E_URL` тест явно пропускается. Сценарий создаёт синтетические данные; рабочую базу использовать нельзя. Проверка этапа 4 прошла на Node 24.24.0; установленный Node 22.21.0 вызвал ошибку Vite HMR, поэтому для воспроизведения используйте проверенный Node 24. [Технический отчёт и приёмка](docs/STAGE_4_REPORT.md).

@@ -8,6 +8,7 @@ using SkillRoute.Api.Modules.AiIntegration;
 using SkillRoute.Api.Modules.IdentityAndOrganizations;
 using SkillRoute.Api.Modules.KnowledgeBase;
 using SkillRoute.Api.Modules.LearningDesigner;
+using SkillRoute.Api.Modules.LearningAndAssessment;
 
 var builder = WebApplication.CreateBuilder(args);
 
@@ -26,13 +27,14 @@ builder.Services.AddOpenApi(options =>
     options.AddDocumentTransformer((document, _, _) =>
     {
         document.Info.Title = "SkillRoute API";
-        document.Info.Version = "Stage 3";
+        document.Info.Version = "Stage 4";
         return Task.CompletedTask;
     }));
 builder.Services.AddIdentityAndOrganizations(builder.Configuration);
 builder.Services.AddKnowledgeBase(builder.Configuration);
 builder.Services.AddAiIntegration();
 builder.Services.AddLearningDesigner(builder.Configuration);
+builder.Services.AddLearningCoach(builder.Configuration);
 
 var app = builder.Build();
 
@@ -77,6 +79,7 @@ app.MapGet("/api/health", () => TypedResults.Ok(new { status = "ok" }))
 app.MapIdentityAndOrganizations();
 app.MapKnowledgeBase();
 app.MapLearningDesigner();
+app.MapLearningCoach();
 
 app.Run();
 

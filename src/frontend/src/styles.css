@@ -152,3 +152,8 @@ textarea { width: 100%; resize: vertical; }
 @media (max-width: 400px) {
   .form-grid { grid-template-columns: 1fr; }
 }
+
+.lesson-content { white-space: pre-wrap; overflow-wrap: anywhere; line-height: 1.8; margin-block: 2rem; }
+.quiz-option { display: flex; align-items: baseline; gap: .75rem; margin-block: 1rem; }
+.quiz-option input { width: auto; }
+progress { width: 100%; accent-color: var(--primary, #356c60); }

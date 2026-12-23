@@ -2,17 +2,17 @@
 
 ## Общий формат
 
-Базовый путь — `/api`. В таблицах `…` означает этот префикс. Организацию определяет сервер по аутентифицированному пользователю. Пользователь принадлежит ровно одной организации. Identity & Organizations, Knowledge Base и Learning Designer описывают реализованные операции. Остальные разделы фиксируют проект будущих модулей.
+Базовый путь — `/api`. В таблицах `…` означает этот префикс. Организацию определяет сервер по аутентифицированному пользователю. Пользователь принадлежит ровно одной организации. Identity & Organizations, Knowledge Base, Learning Designer и Learning & Assessment описывают реализованные операции. Остальные разделы фиксируют проект будущих модулей.
 
 - В запросах и ответах используется JSON с именами полей в camelCase, идентификаторами UUID в строках и датами ISO 8601 в UTC. Исключения по формату указаны у операций. Поля в описаниях обязательны. `T|null` означает обязательное поле с допустимым null. Маркер `?` означает необязательное входное поле.
-- Проектируемые списки учебных модулей используют `?limit=20&cursor=…`. Значение `limit` от 1 до 100, первый запрос не передаёт `cursor`. Ответ `Page<T> = {items: T[], nextCursor: string|null}`. Курсор непрозрачен, связан с организацией, пользователем, операцией, сортировкой и фильтрами. Некорректный курсор возвращает `400 invalid_cursor`. Сортировка по дате убывания, затем по UUID убывания, если не оговорено иное. Список сотрудников этапа 1 использует отдельно описанные `offset` и `limit`.
+- Проектируемые списки учебных модулей используют `?limit=20&cursor=…`. Значение `limit` от 1 до 100, первый запрос не передаёт `cursor`. Ответ `Page<T> = {items: T[], nextCursor: string|null}`. Курсор непрозрачен, связан с организацией, пользователем, операцией, сортировкой и фильтрами. Некорректный курсор возвращает `400 invalid_cursor`. Сортировка по дате убывания, затем по UUID убывания, если не оговорено иное. Списки сотрудников и назначений используют отдельно описанные `offset` и `limit`.
 - Сессия передаётся cookie. Каждый изменяющий запрос требует заголовок `X-CSRF-Token` и соответствующий cookie. Токен выдаёт `GET /api/auth/csrf-token` для текущей сессии, в том числе до входа. Ответы API имеют `Cache-Control: no-store`.
 - Для операций, отмеченных `[K]`, обязателен UUID в `Idempotency-Key`. Область ключа — организация, пользователь, HTTP-операция с параметрами пути и ключ. В течение 24 часов идентичный запрос возвращает исходный код успеха и актуальное представление того же ресурса. Другой запрос с тем же ключом возвращает `409 idempotency_mismatch`. Одновременный повтор возвращает тот же результат либо `409 request_in_progress`, допускающий повтор с тем же ключом. Для загрузки отпечаток включает нормализованное имя и байты файла, для условных команд — также исходный `If-Match`. Перед возвратом результата снова проверяются доступ и владелец, затем ключ проверяется до повторной проверки предусловий команды.
 - Ответ об ошибке — `application/problem+json`: `{type: string, title: string, status: number, code: string, traceId: string, errors?: Record<string, string[]>}`. Поля в `errors` используют точечный путь. Для `429` указывается `Retry-After` в секундах.
 - Общие ошибки — `401 unauthenticated` (нет действующей сессии), `403 forbidden` (роль не подходит), `403 password_change_required` (требуется смена временного пароля), `404 not_found` (ресурс отсутствует или принадлежит другой организации), `400 invalid_request` (неверный формат тела или фильтра). Операции записи также могут вернуть `403 csrf_invalid`. Для `[K]` применяются общие ошибки ключа. Неожиданный сбой возвращает `500 internal_error`. Таблицы содержат дополнительные ошибки каждой операции.
 - `202` содержит `Location` ресурса для опроса. Опрос выполняется примерно раз в 2 секунды, пока операция активна. Состояние фоновой ошибки передаётся в успешном ответе ресурса со статусом `failed`. UI останавливает опрос и показывает доступное действие.
 
-В описаниях `id` и поля с окончанием `Id` — UUID, `*At` — время UTC, `score` и `lessonProgress` — целые 0–100. Для объектов ниже указан полный состав публичных полей.
+В описаниях `id` и поля с окончанием `Id` — UUID, `*At` — время UTC, `score` и `lessonProgress` проектируемых модулей — целые 0–100; проценты Learning Coach выдаются десятичными числами с точностью до двух знаков. Для объектов ниже указан полный состав публичных полей.
 
 ## Identity & Organizations
 
@@ -73,29 +73,36 @@
 | `POST …/programs/{id}/publish` | Утвердить проверенную ревизию | `{reviewConfirmed: true}`, `If-Match` | `200 Program`, новый `ETag` | `409 invalid_state`, `412 revision_mismatch`, `422 review_required/invalid_program`, `428 precondition_required` |
 | `DELETE …/programs/{id}` | Удалить черновик | `If-Match` | `204` | `409 invalid_state`, `412 revision_mismatch`, `428 precondition_required` |
 
-`ETag` имеет вид `"n"`, где n равно `revision`. Проверки публикации выполняются повторно по сохранённому содержимому. Генерация синхронна. Неуспешная попытка не записывает черновик. Успешный повтор с тем же ключом и запросом возвращает ранее созданную программу, пока она существует. Ключ ограничен автором и организацией. Заголовок `Retry-After` передаётся при известном ограничении. Диагностика, итоговое тестирование и сценарии переговоров в следующих разделах остаются проектом будущих этапов.
+`ETag` имеет вид `"n"`, где n равно `revision`. Проверки публикации выполняются повторно по сохранённому содержимому. Генерация синхронна. Неуспешная попытка не записывает черновик. Успешный повтор с тем же ключом и запросом возвращает ранее созданную программу, пока она существует. Ключ ограничен автором и организацией. Заголовок `Retry-After` передаётся при известном ограничении. Learning Coach реализован на этапе 4; сценарии переговоров остаются проектом.
 
 ## Learning & Assessment
 
-- `Stage = "diagnostic"|"lessons"|"final_assessment"|"simulator"|"completed"`. Выбирается первый незавершённый этап по фактам сдачи диагностики, завершения всех уроков, сдачи итогового теста и сохранения оценки симуляции.
-- `Assignment = {id, programId, programTitle: string, employeeId, assignedAt, stage: Stage, lessonProgress: number}`
-- `AssignmentDetail = {assignment: Assignment, route: RouteTopic[], diagnosticResult: Result|null, finalResult: Result|null, simulationSessionId: UUID|null}`
-- `RouteTopic = {id, title: string, priority: boolean, lessons: {id, title: string, completed: boolean}[]}`. Маршрут до диагностики — пустой массив. После неё `priority` соответствует баллу темы ниже 60.
-- `AssessmentView = {id, kind: "diagnostic"|"final", questions: {id, topicId, prompt: string, options: {id, text: string}[]}[]}`
-- `Result = {attemptId, kind: "diagnostic"|"final", score, topicScores: {topicId, score}[], submittedAt}`. Темы идут в порядке программы.
-- `Lesson = {id, topicId, title: string, body: string, completed: boolean}`
+Реализован этап 4. Его контракт заменяет первоначальный проект с отметками уроков и отдельным итоговым тестом. Все запросы требуют активной сессии и сменённого временного пароля; POST также требует `X-CSRF-Token`.
 
-Для маршрутов сотрудника проверяется владение назначением. Ключей тестов, сырых оценок провайдера и внутренних инструкций симулятора в ответах сотрудника нет. Ранее открытые уроки и результаты остаются доступны после прохождения этапа.
+| Метод | Путь относительно `/api` | Роль и результат |
+|---|---|---|
+| POST | `/learning-assignments` | Manager: `{learningProgramId, employeeIds: UUID[]}` (1–100 различных UUID) → 201 `AssignmentView[]`, весь набор атомарен |
+| GET | `/learning-assignments` | Manager: фильтры `learningProgramId?`, `employeeId?`, `offset=0`, `limit=20` (1–100) → `AssignmentPage` |
+| GET | `/learning-assignments/{id}` | Manager: сводка назначения организации |
+| GET | `/my-learning` | Employee: собственные назначения, `offset`, `limit` → `AssignmentPage` |
+| GET | `/my-learning/{id}` | Employee: собственная карточка |
+| GET | `/my-learning/{id}/diagnostic` | Employee: `QuizView`, первый вопрос каждого урока |
+| POST | `/my-learning/{id}/diagnostic/submit` | Employee: `SubmitInput` → обновлённая карточка |
+| GET | `/my-learning/{id}/recommendations` | Employee: `Recommendation[]`, до диагностики пустой массив |
+| GET | `/my-learning/{id}/lessons/{lessonId}` | Employee после диагностики: `{id,title,content,questions}` без ключей |
+| GET | `/my-learning/{id}/lessons/{lessonId}/quiz` | Employee: `QuizView` без ключей |
+| POST | `/my-learning/{id}/lessons/{lessonId}/attempts` | Employee: `SubmitInput` → обновлённая карточка с сохранённым разбором |
+| GET | `/my-learning/{id}/progress` | Employee: обновлённая карточка |
 
-| Метод и путь | Назначение и доступ | Запрос | Успех | Дополнительные ошибки |
-|---|---|---|---|---|
-| `POST …/assignments` | Назначить опубликованную программу, руководитель | `[K]`, `{programId, employeeId}` | `201 Assignment` при создании, `200 Assignment` для существующей пары | `404 not_found` (нет программы или пользователя), `409 program_not_published`, `409 employee_ineligible` |
-| `GET …/me/assignments` | Мои назначения, сотрудник | Пагинация | `200 Page<Assignment>` | `400 invalid_cursor` |
-| `GET …/me/assignments/{assignmentId}` | Этап, маршрут и результаты, сотрудник | Без тела | `200 AssignmentDetail` | — |
-| `GET …/me/assignments/{assignmentId}/assessments/{kind}` | Получить тест, сотрудник | `kind` = `diagnostic` или `final`, без тела | `200 AssessmentView` | `409 stage_locked` (итоговый тест до всех уроков) |
-| `POST …/me/assignments/{assignmentId}/assessments/{kind}/attempts` | Сдать тест, сотрудник | `[K]`, `{answers: {questionId, optionId}[]}`, один ответ на каждый вопрос | `201 Result` | `409 stage_locked`, `409 assessment_already_submitted`, `422 invalid_answers` |
-| `GET …/me/assignments/{assignmentId}/lessons/{lessonId}` | Открыть урок, сотрудник | Без тела | `200 Lesson` | `409 stage_locked` (диагностика ещё не сдана) |
-| `PUT …/me/assignments/{assignmentId}/lessons/{lessonId}/completion` | Отметить урок пройденным, сотрудник | Без тела | `200 Lesson` с `completed: true`, в том числе при повторе | `409 stage_locked` |
+`SubmitInput = {attemptId: UUID, answers: [{questionId: UUID, selectedOptionIndex: int}]}`. Индекс с нуля. UUID создаётся до отправки, повторяется при сетевом сбое. Ровно один ответ на каждый вопрос, неизвестные вопросы и варианты отвергаются. Повтор UUID с теми же ответами возвращает текущее состояние, с другими — 409. Диагностика однократная; тест урока допускает до трёх попыток до первого успеха.
+
+`QuizView = {title, questions: [{id,text,options:string[]}], attemptsRemaining, passPercent}`. Правильных индексов, объяснений и внутренних правил оценивания нет.
+
+`AssignmentPage = {items: AssignmentView[], nextOffset: int|null}`. `AssignmentView` содержит `id`, `learningProgramId`, `employeeId`, `employeeName`, `title`, `description`, `learningObjectives`, `assignedAtUtc`, `completedAtUtc?`, `status=notStarted|inProgress|completed`, `progressPercent`, `diagnosticScorePercent?`, `lessons`, `recommendations`, `attempts`, `passPercent=70`, `maxAttempts=3`.
+
+`lessons[] = {lessonId,title,status:notStarted|inProgress|passed,bestScorePercent,attemptsUsed}`. `recommendations[] = {lessonId,title,diagnosticPercent,priority,recommendationText}` в рекомендованном порядке. `attempts[]` содержит только завершённые тесты уроков: `{id,lessonId,attemptNumber,correctAnswersCount,totalQuestionsCount,scorePercent,isPassed,submittedAtUtc,answers:[{questionId,selectedOptionIndex,isCorrect,correctOptionIndex,explanation}]}`. Диагностические ответы и ключи в карточке не раскрываются.
+
+Ошибки: 400 `invalid_request`/`invalid_answers`; 401/403 — сессия/роль/CSRF; 404 `not_found` — чужой, неопубликованный или отсутствующий ресурс; 409 `assignment_exists`, `diagnostic_completed`, `attempts_unavailable`, `idempotency_mismatch`, `course_unavailable`; 422 `diagnostic_required`. Данные организации и владельца берутся из сессии. [Правила расчёта](AI_LEARNING_COACH.md).
 
 ## Sales Simulator
 
@@ -143,10 +150,10 @@
 | Knowledge Base → Learning Designer | `ReadReadySourcesAsync(organizationId, documentIds, token)`, Designer выбирает 1–3 UUID | `ReadySource[]` в том же порядке, где `ReadySource = {documentId, fileName, extractedText}`. Для недоступного идентификатора возвращается `not_found`, для недоступного текста — `documents_not_ready`. Частичный набор не возвращается. |
 | Learning Designer → Learning & Assessment | `PublishedCourseReader.ReadCourseAsync(organizationId, programId)` и `ReadAnswerKeyAsync(organizationId, programId)` | Первый вызов возвращает опубликованный курс с отсортированными уроками, вопросами и вариантами, без ключей. Второй возвращает `{questionId, correctOptionIndex, explanation}[]` только для серверного оценивания. Черновики и чужие UUID дают null для курса и пустой список для ключей. |
 | Learning Designer → Sales Simulator (проект) | Чтение опубликованного сценария | Сценарий и критерии оценки будут определены на этапе тренажёра. |
-| Learning & Assessment → Sales Simulator | `ReadSimulationEligibility(organizationId, assignmentId, employeeId)` | `{assignmentId, programId, eligible: boolean}`, допуск после итогового теста. Чужое назначение выглядит как `not_found`. |
-| Learning & Assessment → Reporting и API | `ListAssignmentSummaries(organizationId, paging, employeeId?, programId?)` | `Page<AssignmentSummary>`. `learningStage` — `diagnostic`, `lessons`, `final_assessment` или `simulator`, без составного статуса `completed`. Модуль применяет фильтры, порядок и курсор к назначениям до подгрузки сводок. В представлении сотрудника выборка дополнительно ограничена его идентификатором. |
+| Learning & Assessment → Sales Simulator (проект этапа 5) | `ReadSimulationEligibility(organizationId, assignmentId, employeeId)` | `{assignmentId, programId, eligible: boolean}`, будущий допуск после завершения всех тестов уроков. Чужое назначение выглядит как `not_found`. |
+| Learning & Assessment → Reporting (проект) | `ListAssignmentSummaries(organizationId, paging, employeeId?, programId?)` | `Page<AssignmentSummary>`. Для этапа 4 используются `LearningCoach.ListAsync/GetAsync` и `AssignmentView` выше. Будущий агрегат Reporting будет согласован отдельно. Модуль применяет фильтры, порядок и курсор к назначениям до подгрузки сводок. В представлении сотрудника выборка дополнительно ограничена его идентификатором. |
 | Sales Simulator → Reporting и API | `GetSimulationSummaries(organizationId, assignmentIds)` | `SimulationSummary[]` для существующих сессий в указанном наборе. Общий этап `completed` формируется только при сохранённой оценке. Отсутствие сессии сохраняет этап Learning. |
-| Identity & Organizations → Learning & Assessment и Reporting | `GetEmployee(organizationId, userId)`, `GetUsers(organizationId, userIds)` | Назначение требует активного сотрудника. Пакетное чтение возвращает `{id, displayName, role, isActive}` по существующим учётным записям организации, включая деактивированных для исторического отчёта. |
+| Identity & Organizations → Learning & Assessment | `OrganizationUsers.GetUsersAsync(organizationId, userIds, token)` | Назначение требует активного сотрудника. Пакетное чтение возвращает `{id, displayName, role, isActive}` по существующим учётным записям организации, включая деактивированных для исторического отчёта. |
 | Learning Designer → AI Integration | `ILlmClient.CompleteAsync(request, token)` после проверки роли, источников и конфигурации организации | Структурированный ответ, признак завершённости и статистика использования токенов. Транспортные ошибки преобразуются в коды SkillRoute. |
 
 Моки с теми же DTO и кодами используются для независимой разработки потребителей. Владельцы меняют внутренний контракт согласованно, по правилам [плана](IMPLEMENTATION_PLAN.md).
