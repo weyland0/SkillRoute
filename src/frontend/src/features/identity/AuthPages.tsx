@@ -26,7 +26,8 @@ export function Login() {
     try {
       const profile = await api.login(value(form, 'email').trim(), value(form, 'password'));
       setUser(profile);
-      navigate(profile.mustChangePassword ? '/change-password' : '/', { replace: true });
+      const returnTo = (location.state as { returnTo?: string } | null)?.returnTo;
+      navigate(profile.mustChangePassword ? '/change-password' : returnTo?.startsWith('/') && !returnTo.startsWith('//') ? returnTo : '/', { replace: true });
     } catch (failure) {
       setError(problemMessage(failure));
     } finally {

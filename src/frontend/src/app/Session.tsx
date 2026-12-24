@@ -34,7 +34,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     };
   }, []);
 
-  return <SessionContext.Provider value={{ user, loading, initialError, setUser }}>{children}</SessionContext.Provider>;
+  return <SessionContext.Provider value={{ user, loading, initialError, setUser: profile => { setInitialError(''); setUser(profile); } }}>{children}</SessionContext.Provider>;
 }
 
 export function useSession() {

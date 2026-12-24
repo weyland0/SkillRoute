@@ -7,8 +7,7 @@ using SkillRoute.Api.Http;
 using SkillRoute.Api.Modules.AiIntegration;
 using SkillRoute.Api.Modules.IdentityAndOrganizations;
 using SkillRoute.Api.Modules.KnowledgeBase;
-using SkillRoute.Api.Modules.LearningDesigner;
-using SkillRoute.Api.Modules.LearningAndAssessment;
+using SkillRoute.Api.Infrastructure.LegacyLearning;
 using SkillRoute.Api.Modules.SalesSimulator;
 using SkillRoute.Api.Modules.Reporting;
 
@@ -29,14 +28,13 @@ builder.Services.AddOpenApi(options =>
     options.AddDocumentTransformer((document, _, _) =>
     {
         document.Info.Title = "SkillRoute API";
-        document.Info.Version = "Stage 6";
+        document.Info.Version = "Negotiation MVP";
         return Task.CompletedTask;
     }));
 builder.Services.AddIdentityAndOrganizations(builder.Configuration);
 builder.Services.AddKnowledgeBase(builder.Configuration);
 builder.Services.AddAiIntegration();
-builder.Services.AddLearningDesigner(builder.Configuration);
-builder.Services.AddLearningCoach(builder.Configuration);
+builder.Services.AddLegacyLearningSchema(builder.Configuration);
 builder.Services.AddSalesSimulator(builder.Configuration);
 builder.Services.AddReporting();
 
@@ -82,8 +80,7 @@ app.MapGet("/api/health", () => TypedResults.Ok(new { status = "ok" }))
     .WithName("Health");
 app.MapIdentityAndOrganizations();
 app.MapKnowledgeBase();
-app.MapLearningDesigner();
-app.MapLearningCoach();
+
 app.MapSalesSimulator();
 app.MapReporting();
 

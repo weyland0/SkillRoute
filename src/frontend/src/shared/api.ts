@@ -44,11 +44,7 @@ const messages: Record<string, string> = {
   invalid_cursor: 'Список документов изменился. Обновите страницу.',
   deletion_pending: 'Доступ к документу закрыт. Сервер повторит удаление файла.',
   storage_unavailable: 'Файловое хранилище временно недоступно.',
-  invalid_sources: 'Выберите от одного до трёх готовых документов.',
   documents_not_ready: 'Один из источников больше не доступен. Обновите список документов.',
-  ai_context_too_large: 'Для одной генерации выбрано слишком много текста. Выберите меньше документов или более короткие материалы.',
-  ai_insufficient_sources: 'В документах недостаточно сведений для учебной программы.',
-  ai_invalid_output: 'Сгенерированные материалы не прошли проверку. Попробуйте изменить источники или цель.',
   ai_invalid_response: 'Провайдер вернул неполный или некорректный ответ.',
   ai_provider_rejected: 'Провайдер отклонил запрос генерации.',
   ai_provider_auth_failed: 'Проверьте параметры доступа к GroqCloud на сервере.',
@@ -58,20 +54,6 @@ const messages: Record<string, string> = {
   ai_rate_limited: 'Достигнут лимит GroqCloud. Повторите позже.',
   ai_timeout: 'Генерация заняла слишком много времени. Попробуйте снова.',
   ai_unavailable: 'ИИ-провайдер временно недоступен.',
-  generation_quota: 'Достигнут лимит запросов вашей организации. Повторите позже.',
-  generation_busy: 'Сервис уже обрабатывает запросы. Повторите чуть позже.',
-  generation_in_progress: 'Генерация для этой организации уже запущена.',
-  invalid_program: 'Проверьте заполнение программы, уроков, вопросов и ответов.',
-  revision_mismatch: 'Программа изменилась в другом окне. Обновите её перед сохранением.',
-  precondition_required: 'Обновите программу перед сохранением.',
-  invalid_state: 'Опубликованную программу нельзя редактировать или удалять.',
-  review_required: 'Подтвердите проверку учебных материалов.',
-  assignment_exists: 'Одному из сотрудников эта программа уже назначена. Никому из выбранных сотрудников новое назначение не создано.',
-  diagnostic_completed: 'Диагностика уже пройдена. Вернитесь к программе.',
-  diagnostic_required: 'Сначала пройдите входную диагностику.',
-  invalid_answers: 'Ответьте на каждый вопрос, выбрав один из предложенных вариантов.',
-  attempts_unavailable: 'Тест уже пройден или попытки исчерпаны. Вернитесь к уроку.',
-  course_unavailable: 'Учебная программа временно недоступна.',
   invalid_scenario: 'Заполните все поля сценария и проверьте ограничения длины.',
   scenario_state: 'Сценарий изменён или уже активирован. Обновите страницу.',
   simulation_active: 'У вас уже есть активная тренировка по этому сценарию. Откройте её в истории.',
@@ -79,7 +61,7 @@ const messages: Record<string, string> = {
   simulation_closed: 'Переговоры уже завершены.',
   simulation_message_limit: 'Лимит сообщений достигнут. Завершите переговоры.',
   invalid_message: 'Введите сообщение в пределах установленной длины.',
-  simulation_context_limit: 'Переписка превышает лимит контекста. Обратитесь к руководителю.',
+  simulation_context_limit: 'Документы или переписка превышают лимит контекста. Выберите меньше документов либо более короткие материалы; для длинного диалога обратитесь к руководителю.',
   simulation_busy: 'Сервис занят другими тренировками. Повторите позже.',
   simulation_conflict: 'Операция уже выполнена или конфликтует с другой. Обновите страницу.',
   insufficient_dialogue: 'Отправьте хотя бы одно сообщение и дождитесь ответа клиента.',
@@ -97,7 +79,7 @@ export class ApiError extends Error {
   readonly fields: Record<string, string[]>;
 
   constructor(status: number, problem?: Problem) {
-    const code = problem?.code ?? (status === 0 ? 'unavailable' : 'internal_error');
+    const code = problem?.code ?? (status === 0 ? 'unavailable' : status === 401 ? 'unauthenticated' : status === 403 ? 'forbidden' : status === 404 ? 'not_found' : 'internal_error');
     super(messages[code] ?? messages.internal_error);
     this.status = status;
     this.code = code;
@@ -105,8 +87,9 @@ export class ApiError extends Error {
   }
 }
 
-export async function request<T>(path: string, method = 'GET', body?: object,
+async function performRequest<T>(path: string, method = 'GET', body?: object,
   options?: { signal?: AbortSignal; uploadKey?: string; blob?: boolean; revision?: number }): Promise<T> {
+  const epoch = authEpoch;
   const headers = new Headers({ Accept: 'application/json' });
   if (method !== 'GET') {
     const { csrfToken } = await request<{ csrfToken: string }>('/auth/csrf-token', 'GET', undefined, { signal: options?.signal });
@@ -122,19 +105,65 @@ export async function request<T>(path: string, method = 'GET', body?: object,
       method, headers, body: body instanceof FormData ? body : body && JSON.stringify(body),
       credentials: 'same-origin', signal: options?.signal,
     });
-  } catch {
+  } catch (error) {
+    if (options?.signal?.aborted) throw error;
     throw new ApiError(0);
   }
 
   if (!response.ok) {
     const problem: Problem | undefined = await response.json().catch(() => undefined);
-    if (response.status === 401 && path !== '/auth/me' && path !== '/auth/login') {
+    if (epoch === authEpoch && response.status === 401 && path !== '/auth/me' && path !== '/auth/login') {
       window.dispatchEvent(new Event('skillroute-session-expired'));
     }
     throw new ApiError(response.status, problem);
   }
   if (response.status === 204) return undefined as T;
   return (options?.blob ? response.blob() : response.json()) as Promise<T>;
+}
+
+type RequestOptions = { signal?: AbortSignal; uploadKey?: string; blob?: boolean; revision?: number };
+type PendingRead = { controller: AbortController; promise: Promise<unknown>; readers: number; settled: boolean };
+const reads = new Map<string, PendingRead>();
+let authEpoch = 0;
+export function request<T>(path: string, method = 'GET', body?: object, options?: RequestOptions): Promise<T> {
+  if (method !== 'GET') {
+    if (['/auth/login', '/auth/logout', '/auth/register', '/auth/change-password'].includes(path)) {
+      authEpoch++;
+      for (const read of reads.values()) read.controller.abort();
+      reads.clear();
+    }
+    return performRequest<T>(path, method, body, options);
+  }
+  if (options?.signal?.aborted) return Promise.reject(new DOMException('Aborted', 'AbortError'));
+  const key = authEpoch + ':' + path + ':' + !!options?.blob;
+  let entry = reads.get(key);
+  if (!entry || entry.controller.signal.aborted) {
+    const controller = new AbortController();
+    entry = { controller, readers: 0, settled: false, promise: Promise.resolve() };
+    const own = entry;
+    entry.promise = performRequest<T>(path, method, body, { ...options, signal: controller.signal }).finally(() => {
+      own.settled = true;
+      if (reads.get(key) === own) reads.delete(key);
+    });
+    reads.set(key, entry);
+  }
+  const own = entry;
+  own.readers++;
+  return new Promise<T>((resolve, reject) => {
+    let done = false;
+    const release = () => {
+      if (done) return false;
+      done = true;
+      options?.signal?.removeEventListener('abort', abort);
+      own.readers--;
+      // StrictMode remount may subscribe again in the same event loop.
+      queueMicrotask(() => { if (!own.readers && !own.settled) own.controller.abort(); });
+      return true;
+    };
+    const abort = () => { if (release()) reject(new DOMException('Aborted', 'AbortError')); };
+    options?.signal?.addEventListener('abort', abort, { once: true });
+    own.promise.then(value => { if (release()) resolve(structuredClone(value) as T); }, error => { if (release()) reject(error); });
+  });
 }
 
 export const api = {

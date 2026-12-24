@@ -1,6 +1,5 @@
 using System.Text.Json;
 using System.Text.Json.Serialization;
-using SkillRoute.Api.Modules.LearningDesigner;
 namespace SkillRoute.Api.Modules.SalesSimulator;
 
 internal sealed class SimulatorOptions
@@ -9,7 +8,7 @@ internal sealed class SimulatorOptions
     public int MaxSessionsPerScenario { get; set; } = 3;
     public int MaxMessageCharacters { get; set; } = 1000;
     public int MaxReplyCharacters { get; set; } = 2000;
-    public int CourseContextCharacters { get; set; } = 3000;
+    public int MaxDocumentBytes { get; set; } = 64000;
     public int MaxContextBytes { get; set; } = 128000;
     public int MaxConcurrentRequests { get; set; } = 2;
     public int MaxEvaluationAttempts { get; set; } = 3;
@@ -20,8 +19,8 @@ internal sealed class SimulationError(int status, string code, string message) :
     internal int Status => status;
     internal string Code => code;
 }
-internal sealed record ScenarioInput(Guid ProgramId, string Title, string Description, string EmployeeGoal, string CustomerRole,
-    string Situation, string CustomerBehavior, string[] Objections, string OpeningMessage, int Version = 0);
+internal sealed record ScenarioInput(Guid[] DocumentIds, string Title, string Description, string EmployeeGoal, string CustomerRole,
+    string Situation, string CustomerBehavior, string CustomerNeeds, string[] Objections, string OpeningMessage, int Version = 0);
 internal sealed record Criterion([property: JsonRequired] string Code, [property: JsonRequired] int Score,
     [property: JsonRequired] string Explanation, [property: JsonRequired] int[] EvidenceMessageNumbers);
 internal sealed record EvaluationResult([property: JsonRequired] Criterion[] Criteria, [property: JsonRequired] string[] Strengths,
@@ -32,20 +31,12 @@ internal static class SimulationRules
     internal static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web) { UnmappedMemberHandling = JsonUnmappedMemberHandling.Disallow };
     internal static void ValidateScenario(ScenarioInput x)
     {
-        if (x.ProgramId == Guid.Empty || !Text(x.Title,160) || !Text(x.Description,600) || !Text(x.EmployeeGoal,800) ||
+        if (x.DocumentIds is null || x.DocumentIds.Length > 5 || x.DocumentIds.Any(id => id == Guid.Empty) || x.DocumentIds.Distinct().Count() != x.DocumentIds.Length || !Text(x.CustomerNeeds,800) || !Text(x.Title,160) || !Text(x.Description,600) || !Text(x.EmployeeGoal,800) ||
             !Text(x.CustomerRole,400) || !Text(x.Situation,1200) || !Text(x.CustomerBehavior,800) || !Text(x.OpeningMessage,1000) ||
             x.Objections is null || x.Objections.Length is < 1 or > 5 || x.Objections.Any(o => !Text(o,300)))
             throw new SimulationError(400,"invalid_scenario","Fill all scenario fields within their limits.");
     }
     private static bool Text(string? x,int max) => !string.IsNullOrWhiteSpace(x) && x.Length <= max;
-    internal static string CourseContext(PublishedCourse c,int max)
-    {
-        // Equal excerpt budgets preserve coverage of every lesson in the original course order.
-        var sections = new[] { c.Title, c.Description, string.Join("; ",c.LearningObjectives) }
-            .Concat(c.Lessons.Select(l => l.Title + "\n" + l.Content)).ToArray();
-        var budget = Math.Max(1,(max - sections.Length) / sections.Length);
-        return string.Join("\n",sections.Select(s => s[..Math.Min(s.Length,budget)]));
-    }
     internal static string ValidateReply(string? content,int max)
     {
         if (!Text(content,max)) throw new SimulationError(502,"ai_invalid_response","The customer response is empty or too long.");

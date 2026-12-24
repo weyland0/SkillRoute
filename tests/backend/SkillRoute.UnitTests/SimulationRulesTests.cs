@@ -2,19 +2,18 @@ using System.Text.Json;
 using Microsoft.Extensions.Options;
 using SkillRoute.Api.Modules.AiIntegration;
 using SkillRoute.Api.Modules.SalesSimulator;
-using SkillRoute.Api.Modules.LearningDesigner;
 namespace SkillRoute.UnitTests;
 
 public sealed class SimulationRulesTests
 {
-    private static ScenarioInput Valid() => new(Guid.NewGuid(), "Название", "Описание", "Выяснить задачу", "Покупатель", "Ситуация", "Скепсис", ["Дорого"], "Здравствуйте");
+    private static ScenarioInput Valid() => new([], "Название", "Описание", "Выяснить задачу", "Покупатель", "Ситуация", "Скепсис", "Нужна CRM", ["Дорого"], "Здравствуйте");
     private static SimulationMessage[] Messages() => [new() { SequenceNumber = 1, Role = "customer", Content = "Здравствуйте" }, new() { SequenceNumber = 2, Role = "employee", Content = "Что вам необходимо?" }];
     private static EvaluationResult Evaluation() => new(SimulationRules.CriterionCodes.Select(c => new Criterion(c, 3, "Объяснение", [2])).ToArray(), ["Сильная сторона"], ["Ошибка"], ["Уточните сроки"], "Итог");
     [Fact] public void AcceptsValidScenario() => SimulationRules.ValidateScenario(Valid());
     [Fact]
     public void RejectsEmptyForeignOrOversizedScenarioFields()
     {
-        var x = Valid(); foreach (var invalid in new[] { x with { ProgramId = Guid.Empty }, x with { Title = " " }, x with { Situation = new string('x', 1201) }, x with { Objections = [] }, x with { OpeningMessage = new string('x', 1001) } })
+        var x = Valid(); foreach (var invalid in new[] { x with { DocumentIds = [Guid.Empty] }, x with { Title = " " }, x with { Situation = new string('x', 1201) }, x with { Objections = [] }, x with { OpeningMessage = new string('x', 1001) } })
             Assert.Throws<SimulationError>(() => SimulationRules.ValidateScenario(invalid));
     }
     [Theory]
@@ -53,13 +52,6 @@ public sealed class SimulationRulesTests
     [InlineData(" ")]
     [InlineData("123456")]
     public void RejectsInvalidCustomerReply(string reply) => Assert.Throws<SimulationError>(() => SimulationRules.ValidateReply(reply, 5));
-    [Fact]
-    public void KeepsBoundedContextCoveringEveryLessonInOrder()
-    {
-        var c = new PublishedCourse(Guid.NewGuid(), "Курс", "Описание", ["Цель"], [new(Guid.NewGuid(), "Первая", new string('а', 4000), []), new(Guid.NewGuid(), "Вторая", new string('б', 4000), [])]);
-        var text = SimulationRules.CourseContext(c, 1000); Assert.True(text.Length <= 1000); Assert.True(text.IndexOf("Первая", StringComparison.Ordinal) < text.IndexOf("Вторая", StringComparison.Ordinal));
-        Assert.Equal(text, SimulationRules.CourseContext(c, 1000));
-    }
     [Fact]
     public void ContextTreatsTranscriptAsDataAndKeepsMessageOrder()
     {

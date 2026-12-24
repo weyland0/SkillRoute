@@ -11,10 +11,9 @@ internal static class AiModule
                 options.Models.Primary.Length is > 0 and <= 120 && options.Models.Dialogue.Length is > 0 and <= 120 &&
                 Uri.TryCreate(options.Groq.BaseUrl, UriKind.Absolute, out var url) &&
                 url.Scheme == "https" && url.UserInfo.Length == 0 && url.Query.Length == 0 && url.Fragment.Length == 0 &&
-                options.MaxInputBytes is >= 2500 and <= 64_000 && options.MaxOutputTokens is >= 256 and <= 8192 &&
+                options.MaxOutputTokens is >= 256 and <= 8192 &&
                 options.TimeoutSeconds is > 0 and <= 120 && options.MaxAttempts is > 0 and <= 3 &&
-                options.MaxRetryDelaySeconds is >= 1 and <= 15 && options.MaxConcurrentGenerations is > 0 and <= 8 &&
-                options.MaxGenerationsPerMinute is > 0 and <= 60, "Invalid Ai configuration.")
+                options.MaxRetryDelaySeconds is >= 1 and <= 15, "Invalid Ai configuration.")
             .ValidateOnStart();
         services.AddHttpClient<GroqLlmClient>((provider, http) =>
             {

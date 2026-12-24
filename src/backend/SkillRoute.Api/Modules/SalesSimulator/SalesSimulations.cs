@@ -3,34 +3,42 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Options;
 using SkillRoute.Api.Modules.AiIntegration;
 using SkillRoute.Api.Modules.IdentityAndOrganizations;
-using SkillRoute.Api.Modules.LearningAndAssessment;
-using SkillRoute.Api.Modules.LearningDesigner;
+using SkillRoute.Api.Modules.KnowledgeBase;
+using System.Text;
 namespace SkillRoute.Api.Modules.SalesSimulator;
 
-internal sealed record StartSimulation(Guid AssignmentId,Guid ScenarioId,Guid RequestId);
+internal sealed record StartSimulation(Guid ScenarioId,Guid RequestId);
 internal sealed record SendSimulationMessage(Guid ClientMessageId,string Text);
-internal sealed record ScenarioView(Guid Id,Guid ProgramId,string Status,int Version,string Title,string Description,string EmployeeGoal,
-    string CustomerRole,string Situation,string CustomerBehavior,string[] Objections,string OpeningMessage);
+internal sealed record ScenarioView(Guid Id,Guid[] DocumentIds,string Status,int Version,string Title,string Description,string EmployeeGoal,
+    string CustomerRole,string Situation,string CustomerBehavior,string CustomerNeeds,string[] Objections,string OpeningMessage);
 internal sealed record AvailableScenario(Guid Id,string Title,string Description,string EmployeeGoal,int RemainingSessions,Guid? ActiveSessionId);
 internal sealed record MessageView(Guid Id,int SequenceNumber,string Role,string Content,DateTimeOffset CreatedAtUtc);
 internal sealed record EvaluationView(string ModelName,string Provider,int TotalScore,int ScorePercent,DateTimeOffset CreatedAtUtc,EvaluationResult Result);
-internal sealed record SessionView(Guid Id,Guid AssignmentId,Guid ScenarioId,Guid ProgramId,Guid EmployeeId,string EmployeeName,string Title,string EmployeeGoal,
+internal sealed record SessionView(Guid Id,Guid ScenarioId,Guid EmployeeId,string EmployeeName,string Title,string EmployeeGoal,
     string Status,DateTimeOffset StartedAtUtc,DateTimeOffset? CompletedAtUtc,string EvaluationStatus,string? EvaluationError,
     int EvaluationAttempts,DateTimeOffset? RetryAfterUtc,int RemainingMessages,int RemainingSessions,int MaxMessageCharacters,int RemainingEvaluationAttempts,string Provider,
     MessageView[] Messages,EvaluationView? Evaluation);
 internal sealed record SimulationPage<T>(T[] Items,int? NextOffset);
 
-internal sealed class SalesSimulations(SimulatorDbContext db,LearningAssignmentReader assignments,PublishedCourseReader courses,
+internal sealed class SalesSimulations(SimulatorDbContext db,ReadyKnowledgeSources documents,
     OrganizationUsers users,SimulationAi llm,IOptions<SimulatorOptions> limits,IOptions<AiOptions> ai,TimeProvider time)
 {
     private SimulatorOptions Rules=>limits.Value;
     internal async Task<ScenarioView> SaveScenario(Profile actor,Guid? id,ScenarioInput input,CancellationToken token)
     {
         SimulationRules.ValidateScenario(input);
-        if(await courses.ReadCourseAsync(actor.OrganizationId,input.ProgramId,token) is null) throw Missing();
-        var scenario=id is null ? new SimulationScenario {Id=Guid.NewGuid(),OrganizationId=actor.OrganizationId,CreatedAtUtc=time.GetUtcNow()} : await Scenario(actor,id.Value,token);
+        _=await DocumentContext(actor.OrganizationId,input.DocumentIds,token);
+        var scenario=id is null ? new SimulationScenario {Id=Guid.NewGuid(),OrganizationId=actor.OrganizationId,CreatedByUserId=actor.Id,CreatedAtUtc=time.GetUtcNow()} : await Scenario(actor,id.Value,token);
         if(id is not null && (scenario.Status!="draft" || scenario.Version!=input.Version)) throw Conflict("scenario_state");
-        scenario.ProgramId=input.ProgramId; scenario.Title=input.Title.Trim(); scenario.Description=input.Description.Trim(); scenario.EmployeeGoal=input.EmployeeGoal.Trim();
+        scenario.CustomerNeeds=input.CustomerNeeds.Trim(); scenario.UpdatedAtUtc=time.GetUtcNow();
+        foreach(var old in scenario.Documents.Where(d=>!input.DocumentIds.Contains(d.DocumentId)).ToArray()) scenario.Documents.Remove(old);
+        for(var index=0;index<input.DocumentIds.Length;index++) {
+            var documentId=input.DocumentIds[index];
+            var link=scenario.Documents.SingleOrDefault(d=>d.DocumentId==documentId);
+            if(link is null) scenario.Documents.Add(new() {OrganizationId=actor.OrganizationId,ScenarioId=scenario.Id,DocumentId=documentId,SortOrder=index});
+            else link.SortOrder=index;
+        }
+        scenario.Title=input.Title.Trim(); scenario.Description=input.Description.Trim(); scenario.EmployeeGoal=input.EmployeeGoal.Trim();
         scenario.CustomerRole=input.CustomerRole.Trim(); scenario.Situation=input.Situation.Trim(); scenario.CustomerBehavior=input.CustomerBehavior.Trim();
         scenario.Objections=input.Objections.Select(x=>x.Trim()).ToArray(); scenario.OpeningMessage=input.OpeningMessage.Trim();
         if(id is null) db.Scenarios.Add(scenario); else scenario.Version++;
@@ -40,45 +48,44 @@ internal sealed class SalesSimulations(SimulatorDbContext db,LearningAssignmentR
     {
         var s=await Scenario(actor,id,token);
         if(s.Version!=version || (target=="active" && s.Status!="draft") || (target=="archived" && s.Status=="archived")) throw Conflict("scenario_state");
-        if(await courses.ReadCourseAsync(actor.OrganizationId,s.ProgramId,token) is null) throw Missing();
-        s.Status=target;s.Version++;await Save(token);return ScenarioDto(s);
+        if(target=="active") _=await DocumentContext(actor.OrganizationId,s.Documents.OrderBy(d=>d.SortOrder).Select(d=>d.DocumentId).ToArray(),token);
+        s.Status=target;s.Version++;s.UpdatedAtUtc=time.GetUtcNow();await Save(token);return ScenarioDto(s);
     }
     internal async Task<ScenarioView> GetScenario(Profile actor,Guid id,CancellationToken token)=>ScenarioDto(await Scenario(actor,id,token));
-    internal async Task<SimulationPage<ScenarioView>> ListScenarios(Profile actor,Guid? programId,int offset,int limit,CancellationToken token)
+    internal async Task<SimulationPage<ScenarioView>> ListScenarios(Profile actor,int offset,int limit,CancellationToken token)
     {
-        Paging(offset,limit); var query=db.Scenarios.AsNoTracking().Where(s=>s.OrganizationId==actor.OrganizationId);
-        if(programId is {} p) query=query.Where(s=>s.ProgramId==p);
+        Paging(offset,limit); var query=db.Scenarios.Include(s=>s.Documents).AsNoTracking().Where(s=>s.OrganizationId==actor.OrganizationId);
         var rows=await query.OrderByDescending(s=>s.CreatedAtUtc).ThenBy(s=>s.Id).Skip(offset).Take(limit+1).ToArrayAsync(token);
         return new(rows.Take(limit).Select(ScenarioDto).ToArray(),rows.Length>limit?offset+limit:null);
     }
-    internal async Task<AvailableScenario[]> Available(Profile actor,Guid assignmentId,CancellationToken token)
+    internal async Task<AvailableScenario[]> Available(Profile actor,CancellationToken token)
     {
-        var a=await Assignment(actor,assignmentId,token);
-        var scenarios=await db.Scenarios.AsNoTracking().Where(s=>s.OrganizationId==actor.OrganizationId && s.ProgramId==a.ProgramId && s.Status=="active").OrderBy(s=>s.CreatedAtUtc).ToArrayAsync(token);
-        var history=await Accessible(actor).AsNoTracking().Where(s=>s.AssignmentId==a.Id).Select(s=>new{s.Id,s.ScenarioId,s.Status}).ToArrayAsync(token);
+        var scenarios=await db.Scenarios.AsNoTracking().Where(s=>s.OrganizationId==actor.OrganizationId && s.Status=="active").OrderBy(s=>s.CreatedAtUtc).ToArrayAsync(token);
+        var history=await Accessible(actor).AsNoTracking().Select(s=>new{s.Id,s.ScenarioId,s.Status}).ToArrayAsync(token);
         return scenarios.Select(s=>new AvailableScenario(s.Id,s.Title,s.Description,s.EmployeeGoal,Math.Max(0,Rules.MaxSessionsPerScenario-history.Count(h=>h.ScenarioId==s.Id)),history.FirstOrDefault(h=>h.ScenarioId==s.Id && h.Status=="active")?.Id)).ToArray();
     }
     internal async Task<SessionView> Start(Profile actor,StartSimulation input,CancellationToken token)
     {
         if(input.RequestId==Guid.Empty) throw Invalid();
-        var a=await Assignment(actor,input.AssignmentId,token);llm.Authorize(actor.OrganizationId);
+        if(input.ScenarioId==Guid.Empty)throw Invalid();
+        llm.Authorize(actor.OrganizationId);
         await using var tx=await db.Database.BeginTransactionAsync(token);
         await db.Database.ExecuteSqlInterpolatedAsync($"SELECT pg_advisory_xact_lock({actor.Id.GetHashCode()},{input.ScenarioId.GetHashCode()})",token);
         var existing=await Accessible(actor).Include(s=>s.Messages).Include(s=>s.Evaluation).SingleOrDefaultAsync(s=>s.StartRequestId==input.RequestId,token);
         if(existing is not null)
         {
-            if(existing.AssignmentId!=a.Id || existing.ScenarioId!=input.ScenarioId)throw Conflict("idempotency_mismatch");
+            if(existing.ScenarioId!=input.ScenarioId)throw Conflict("idempotency_mismatch");
             await tx.CommitAsync(token); return await View(existing,token);
         }
-        var scenario=await db.Scenarios.SingleOrDefaultAsync(s=>s.OrganizationId==actor.OrganizationId && s.Id==input.ScenarioId && s.ProgramId==a.ProgramId && s.Status=="active",token) ?? throw Missing();
+        var scenario=await db.Scenarios.Include(s=>s.Documents).SingleOrDefaultAsync(s=>s.OrganizationId==actor.OrganizationId && s.Id==input.ScenarioId && s.Status=="active",token) ?? throw Missing();
         if(await Accessible(actor).AnyAsync(s=>s.ScenarioId==scenario.Id && s.Status=="active",token))throw Conflict("simulation_active");
-        if(await Accessible(actor).CountAsync(s=>s.AssignmentId==a.Id && s.ScenarioId==scenario.Id,token)>=Rules.MaxSessionsPerScenario)throw Conflict("simulation_limit");
-        var course=await courses.ReadCourseAsync(actor.OrganizationId,a.ProgramId,token) ?? throw Missing();
-        var session=new SimulationSession {Id=Guid.NewGuid(),OrganizationId=actor.OrganizationId,AssignmentId=a.Id,ScenarioId=scenario.Id,
-            ProgramId=a.ProgramId,EmployeeId=actor.Id,StartRequestId=input.RequestId,StartedAtUtc=time.GetUtcNow(),
-            ScenarioSnapshot=JsonSerializer.Serialize(ScenarioDto(scenario),SimulationRules.Json),CourseContext=SimulationRules.CourseContext(course,Rules.CourseContextCharacters)};
+        if(await Accessible(actor).CountAsync(s=>s.ScenarioId==scenario.Id,token)>=Rules.MaxSessionsPerScenario)throw Conflict("simulation_limit");
+        var context=await DocumentContext(actor.OrganizationId,scenario.Documents.OrderBy(d=>d.SortOrder).Select(d=>d.DocumentId).ToArray(),token);
+        var session=new SimulationSession {Id=Guid.NewGuid(),OrganizationId=actor.OrganizationId,ScenarioId=scenario.Id,
+            EmployeeId=actor.Id,StartRequestId=input.RequestId,StartedAtUtc=time.GetUtcNow(),
+            ScenarioSnapshot=JsonSerializer.Serialize(ScenarioDto(scenario),SimulationRules.Json),CourseContext=context};
         session.Messages.Add(Message(session,"customer",scenario.OpeningMessage,1));
-        llm.Context(session,false);db.Sessions.Add(session);await Save(token);await tx.CommitAsync(token);return await View(session,token);
+        llm.Context(session,false);llm.Context(session,true);db.Sessions.Add(session);await Save(token);await tx.CommitAsync(token);return await View(session,token);
     }
     internal async Task<SessionView> Get(Profile actor,Guid id,CancellationToken token)=>await View(await Session(actor,id,false,token),token);
     internal async Task<SessionView> Send(Profile actor,Guid id,SendSimulationMessage input,CancellationToken token)
@@ -152,14 +159,12 @@ internal sealed class SalesSimulations(SimulatorDbContext db,LearningAssignmentR
         db.Evaluations.Add(evaluation);s.Evaluation=evaluation;s.EvaluationStatus="completed";s.EvaluationError=null;s.RetryAfterUtc=null;
         await Save(token);await evaluationTx.CommitAsync(token);return await View(s,token);
     }
-    internal async Task<SimulationPage<SessionView>> History(Profile actor,Guid? assignmentId,Guid? employeeId,Guid? programId,int offset,int limit,CancellationToken token)
+    internal async Task<SimulationPage<SessionView>> History(Profile actor,Guid? employeeId,Guid? scenarioId,int offset,int limit,CancellationToken token)
     {
         Paging(offset,limit);
-        if(actor.Role==UserRole.Employee && assignmentId is {} a) _=await assignments.ReadAsync(actor.OrganizationId,a,actor.Id,token) ?? throw Missing();
         var query=Accessible(actor).AsNoTracking();
-        if(assignmentId is {} aid)query=query.Where(s=>s.AssignmentId==aid);
         if(employeeId is {} eid)query=query.Where(s=>s.EmployeeId==eid);
-        if(programId is {} pid)query=query.Where(s=>s.ProgramId==pid);
+        if(scenarioId is {} sid)query=query.Where(s=>s.ScenarioId==sid);
         var rows=await query.Include(s=>s.Messages).Include(s=>s.Evaluation).AsSingleQuery().OrderByDescending(s=>s.StartedAtUtc).ThenBy(s=>s.Id).Skip(offset).Take(limit+1).ToArrayAsync(token);
         var result=new List<SessionView>();foreach(var s in rows.Take(limit))result.Add(await View(s,token));
         return new(result.ToArray(),rows.Length>limit?offset+limit:null);
@@ -175,11 +180,16 @@ internal sealed class SalesSimulations(SimulatorDbContext db,LearningAssignmentR
         var session=rows.SingleOrDefault()??throw Missing();
         await db.Entry(session).Collection(s=>s.Messages).LoadAsync(token);await db.Entry(session).Reference(s=>s.Evaluation).LoadAsync(token);return session;
     }
-    private async Task<SimulationAssignment> Assignment(Profile actor,Guid id,CancellationToken token)
+    private async Task<string> DocumentContext(Guid organizationId,Guid[] ids,CancellationToken token)
     {
-        var a=await assignments.ReadAsync(actor.OrganizationId,id,actor.Id,token)??throw Missing();
-        if(!a.DiagnosticCompleted)throw new SimulationError(422,"diagnostic_required","Complete the diagnostic before practice.");
-        if(await courses.ReadCourseAsync(actor.OrganizationId,a.ProgramId,token) is null)throw Missing();return a;
+        if(ids.Length==0)return "";
+        IReadOnlyList<ReadySource> sources;
+        try { sources=await documents.ReadReadySourcesAsync(organizationId,ids,token); }
+        catch(DocumentError e) { throw new SimulationError(e.Status,e.Code,e.Message); }
+        var context=JsonSerializer.Serialize(sources.Select((s,i)=>new {number=i+1,text=s.ExtractedText}),SimulationRules.Json);
+        if(Encoding.UTF8.GetByteCount(context)>Rules.MaxDocumentBytes)
+            throw new SimulationError(422,"simulation_context_limit","Selected documents exceed the context budget. Choose fewer or shorter documents.");
+        return context;
     }
     private async Task ModelSlot(CancellationToken token)
     {
@@ -188,20 +198,20 @@ internal sealed class SalesSimulations(SimulatorDbContext db,LearningAssignmentR
         throw new SimulationError(429,"simulation_busy","All simulation model slots are busy.");
     }
     private async Task<SimulationScenario> Scenario(Profile actor,Guid id,CancellationToken token)=>
-        await db.Scenarios.SingleOrDefaultAsync(s=>s.OrganizationId==actor.OrganizationId && s.Id==id,token) ?? throw Missing();
+        await db.Scenarios.Include(s=>s.Documents).SingleOrDefaultAsync(s=>s.OrganizationId==actor.OrganizationId && s.Id==id,token) ?? throw Missing();
     private async Task<SessionView> View(SimulationSession s,CancellationToken token)
     {
-        var snapshot=JsonSerializer.Deserialize<ScenarioView>(s.ScenarioSnapshot,SimulationRules.Json)!;
+        var snapshot=JsonSerializer.Deserialize<ScenarioView>(s.ScenarioSnapshot,new JsonSerializerOptions(JsonSerializerDefaults.Web))!;
         var employee=(await users.GetUsersAsync(s.OrganizationId,[s.EmployeeId],token)).SingleOrDefault();
         var remainingSessions=await db.Scenarios.AnyAsync(x=>x.OrganizationId==s.OrganizationId && x.Id==s.ScenarioId && x.Status=="active",token)
-            ?Math.Max(0,Rules.MaxSessionsPerScenario-await db.Sessions.CountAsync(x=>x.OrganizationId==s.OrganizationId && x.AssignmentId==s.AssignmentId && x.ScenarioId==s.ScenarioId && x.EmployeeId==s.EmployeeId,token)):0;
-        return new(s.Id,s.AssignmentId,s.ScenarioId,s.ProgramId,s.EmployeeId,employee?.DisplayName??"Сотрудник",snapshot.Title,snapshot.EmployeeGoal,s.Status,s.StartedAtUtc,s.CompletedAtUtc,
+            ?Math.Max(0,Rules.MaxSessionsPerScenario-await db.Sessions.CountAsync(x=>x.OrganizationId==s.OrganizationId && x.ScenarioId==s.ScenarioId && x.EmployeeId==s.EmployeeId,token)):0;
+        return new(s.Id,s.ScenarioId,s.EmployeeId,employee?.DisplayName??"Сотрудник",snapshot.Title,snapshot.EmployeeGoal,s.Status,s.StartedAtUtc,s.CompletedAtUtc,
             s.EvaluationStatus,s.EvaluationError,s.EvaluationAttempts,s.RetryAfterUtc,Math.Max(0,Rules.MaxEmployeeMessages-s.Messages.Count(m=>m.Role=="employee")),remainingSessions,Rules.MaxMessageCharacters,Math.Max(0,Rules.MaxEvaluationAttempts-s.EvaluationAttempts),ai.Value.Provider,
             s.Messages.OrderBy(m=>m.SequenceNumber).Select(m=>new MessageView(m.Id,m.SequenceNumber,m.Role,m.Content,m.CreatedAtUtc)).ToArray(),
             s.Evaluation is {} e?new(e.ModelName,e.Provider,e.TotalScore,e.ScorePercent,e.CreatedAtUtc,JsonSerializer.Deserialize<EvaluationResult>(e.ResultJson,SimulationRules.Json)!):null);
     }
     private SimulationMessage Message(SimulationSession s,string role,string content,int number,Guid? clientId=null)=>new(){Id=Guid.NewGuid(),SessionId=s.Id,Role=role,Content=content,SequenceNumber=number,ClientMessageId=clientId,CreatedAtUtc=time.GetUtcNow()};
-    private static ScenarioView ScenarioDto(SimulationScenario s)=>new(s.Id,s.ProgramId,s.Status,s.Version,s.Title,s.Description,s.EmployeeGoal,s.CustomerRole,s.Situation,s.CustomerBehavior,s.Objections,s.OpeningMessage);
+    private static ScenarioView ScenarioDto(SimulationScenario s)=>new(s.Id,s.Documents.OrderBy(d=>d.SortOrder).Select(d=>d.DocumentId).ToArray(),s.Status,s.Version,s.Title,s.Description,s.EmployeeGoal,s.CustomerRole,s.Situation,s.CustomerBehavior,s.CustomerNeeds,s.Objections,s.OpeningMessage);
     private static void Paging(int offset,int limit){if(offset<0 || limit is <1 or >100)throw Invalid();}
     private async Task Save(CancellationToken token)
     {
@@ -216,6 +226,6 @@ internal sealed class SalesSimulations(SimulatorDbContext db,LearningAssignmentR
 // Reporting receives safe read-only DTOs; every call still checks role, organization and owner.
 internal sealed class SimulationResultsReader(SalesSimulations service)
 {
-    internal Task<SimulationPage<SessionView>> ReadAsync(Profile actor,Guid? assignmentId,Guid? employeeId,Guid? programId,int offset,int limit,CancellationToken token)=>
-        service.History(actor,assignmentId,employeeId,programId,offset,limit,token);
+    internal Task<SimulationPage<SessionView>> ReadAsync(Profile actor,Guid? employeeId,Guid? scenarioId,int offset,int limit,CancellationToken token)=>
+        service.History(actor,employeeId,scenarioId,offset,limit,token);
 }

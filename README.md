@@ -1,156 +1,57 @@
 # SkillRoute
 
-SkillRoute — веб-приложение для корпоративного обучения команд продаж. Доступны регистрация организации, кабинеты, корпоративная база знаний конструктор учебных программ и AI Learning Coach: назначения, диагностика, уроки, тестирование и прогресс.
+B2B SaaS для практической тренировки менеджеров по продажам с виртуальным ИИ-клиентом. Manager добавляет сотрудников, загружает PDF/DOCX, создаёт независимый сценарий и выбирает документы для контекста. Employee начинает активную тренировку, общается текстом и получает оценку и рекомендации по пяти критериям. Курсы, уроки, диагностика и назначения не требуются.
 
-## Структура репозитория
+## Локальный запуск без Docker
 
-| Путь | Назначение |
-|---|---|
-| `SkillRoute.slnx` | Solution для Backend и двух тестовых проектов |
-| `src/backend/SkillRoute.Api/` | ASP.NET Core, OpenAPI, Identity & Organizations, Knowledge Base, Learning Designer, Learning & Assessment и AI Integration |
-| `src/frontend/` | React, TypeScript, Vite |
-| `tests/backend/` | Unit- и интеграционные тесты xUnit |
-| `docs/` | Архитектура, требования, модель данных и контракты |
+Нужны .NET SDK 10, Node 24, PostgreSQL 17 и установленный Chrome для браузерных тестов. Создайте локальную БД и роль PostgreSQL. Секреты храните в dotnet user-secrets или переменных окружения, не в Git.
 
-## Подготовка локального окружения
-
-Нужны .NET SDK 10, Node.js 22.12 или новее с npm, Git и локальный PostgreSQL 17 с `psql` или pgAdmin. Команды ниже приведены для PowerShell из корня репозитория. Все процессы запускаются непосредственно в ОС.
-
-1. В локальном PostgreSQL создайте пользователя приложения и отдельные базы разработки и тестов. Выполните в `psql -U postgres -d postgres`:
-
-   ```sql
-   CREATE ROLE skillroute LOGIN;
-   \password skillroute
-   CREATE DATABASE skillroute_dev OWNER skillroute;
-   CREATE DATABASE skillroute_test OWNER skillroute;
-   ```
-
-2. Укажите строку подключения через переменную окружения или .NET User Secrets. Замените значение пароля своим локальным паролем. Добавляйте настройки только за пределами Git.
-
-   ```powershell
-   $env:ConnectionStrings__SkillRoute = 'Host=localhost;Port=5432;Database=skillroute_dev;Username=skillroute;Password=<локальный пароль>'
-   $env:ASPNETCORE_ENVIRONMENT = 'Development'
-   dotnet restore
-   dotnet tool restore
-   dotnet ef database update --context IdentityDbContext --project src/backend/SkillRoute.Api
-   dotnet ef database update --context KnowledgeDbContext --project src/backend/SkillRoute.Api
-   dotnet ef database update --context LearningDesignerDbContext --project src/backend/SkillRoute.Api
-   dotnet ef database update --context LearningDbContext --project src/backend/SkillRoute.Api
-   dotnet ef database update --context SimulatorDbContext --project src/backend/SkillRoute.Api
-   ```
-
-   Применяйте миграции в указанном порядке. Схема `knowledge` хранит связи с организациями и пользователями, метаданные документов и извлечённый текст. Бинарные оригиналы находятся в отдельном приватном каталоге.
-
-3. Доверьте локальный HTTPS-сертификат и экспортируйте его для Vite. Каталог `.local` исключён из Git.
-
-   ```powershell
-   New-Item -ItemType Directory -Force .local/certs
-   dotnet dev-certs https --trust
-   dotnet dev-certs https --export-path .local/certs/localhost.pem --format PEM --no-password
-   ```
-
-   Vite использует эти PEM и KEY и проксирует `/api` на `https://localhost:7043` с проверкой сертификата Backend. Для своих сертификатов можно указать `SKILLROUTE_TLS_CERT`, `SKILLROUTE_TLS_KEY`, `SKILLROUTE_API_CA` и `SKILLROUTE_API_URL` в окружении Frontend.
-
-   Backend в Development позволяет указать отдельный локальный каталог ключей сессии через `DataProtection__KeyDirectory`, если недоступно стандартное хранилище ОС. Используйте закрытый каталог за пределами Git.
-
-   Если Kestrel не может получить локальный TLS-ключ, запустите Backend с `--launch-profile local-https-proxy` и перед запуском Vite установите `$env:SKILLROUTE_API_URL = 'http://127.0.0.1:5080'`. В этом режиме браузер использует HTTPS до Vite, а Kestrel доступен только на loopback и принимает информацию о HTTPS только от локального прокси.
-
-## Запуск
-
-В терминале, где задана строка подключения, запустите Backend:
-
-```powershell
-dotnet run --project src/backend/SkillRoute.Api --launch-profile https
+```sh
+dotnet restore
+dotnet tool restore
+# Задайте ConnectionStrings__SkillRoute в окружении.
+# Применяйте миграции строго по порядку (все существующие данные сохраняются):
+dotnet ef database update --project src/backend/SkillRoute.Api --context IdentityDbContext
+dotnet ef database update --project src/backend/SkillRoute.Api --context KnowledgeDbContext
+dotnet ef database update --project src/backend/SkillRoute.Api --context LearningDesignerDbContext
+dotnet ef database update --project src/backend/SkillRoute.Api --context LearningDbContext
+dotnet ef database update --project src/backend/SkillRoute.Api --context SimulatorDbContext
 ```
 
-Во втором терминале запустите Frontend:
+Legacy контексты нужны только для полной цепочки сохранённых миграций, не предоставляют учебные функции. На существующей БД сначала backup и проверка SQL согласно [DATABASE](docs/DATABASE.md). Startup автоматически миграции не применяет.
 
-```powershell
-Set-Location src/frontend
+Для пары localhost HTTPS Frontend → loopback HTTP Backend:
+
+```sh
+# Терминал 1, от корня; Ai__Provider=Fake по умолчанию
+dotnet run --project src/backend/SkillRoute.Api --launch-profile local-https-proxy
+# Терминал 2
+cd src/frontend
 npm ci
-npm run dev
+SKILLROUTE_API_URL=http://127.0.0.1:5080 npm run dev
 ```
 
-Откройте [SkillRoute](https://localhost:5173). Выберите «Зарегистрировать организацию», заполните форму и войдите под созданным руководителем. В кабинете нажмите «Добавить сотрудника» и укажите имя, фамилию и отдельный email. Скопируйте временный пароль, пока открыт экран успешного создания. Для проверки входа сотрудника используйте отдельное окно браузера. После входа сотрудник сменит пароль и получит доступ к своему кабинету.
+Frontend ожидает `.local/certs/localhost.pem` и `localhost.key` (игнорируются Git). Например, с установленным mkcert: `mkcert -install`, затем `mkcert -cert-file .local/certs/localhost.pem -key-file .local/certs/localhost.key localhost 127.0.0.1 ::1` после создания каталога. Путь можно задать SKILLROUTE_TLS_CERT/SKILLROUTE_TLS_KEY. Альтернатива — Backend профиль https и SKILLROUTE_API_URL=https://localhost:7043 с доверенным CA через SKILLROUTE_API_CA. Вход: https://localhost:5173. Health: `/api/health`, OpenAPI в Development: `/openapi/v1.json`.
 
-Ручная передача временного пароля — временное решение MVP для демонстрации. Для промышленной эксплуатации понадобится безопасный процесс выдачи доступа.
+В текущем окружении задачи используется отдельная локальная база `skillroute_test` на 127.0.0.1:55434, .NET SDK `/private/tmp/skillroute-sdk`, Node 24 из временного npm cache. Это тестовый запуск с Fake, не production-конфигурация.
 
-## Корпоративная база знаний
+## Проверки
 
-Под руководителем откройте «База знаний» и загрузите PDF с текстовым слоем или DOCX. После обработки доступна карточка с начальным фрагментом текста, скачивание оригинала и удаление. Сотрудники не имеют прямого доступа к документам.
-
-Оригиналы по умолчанию сохраняются в `.local/knowledge-base` относительно каталога Backend. Чтобы использовать другой приватный каталог, задайте `KnowledgeBase__StoragePath`. Каталог нельзя размещать среди публичных файлов. При резервном копировании сохраняйте вместе PostgreSQL и каталог оригиналов.
-
-Раздел конфигурации `KnowledgeBase` задаёт стандартные пределы в 10 МиБ на файл, 50 документов на организацию, 100 страниц PDF, 50 МиБ распакованных данных DOCX и 200 000 символов текста. Извлечение использует [PdfPig, Apache-2.0](https://www.nuget.org/packages/PdfPig/0.1.16) и [Open XML SDK, MIT](https://www.nuget.org/packages/DocumentFormat.OpenXml/3.5.1). Одновременные загрузки ограничены. Дедлайн проверяется между операциями чтения и разбора, поскольку библиотеки не принимают токен отмены на каждом внутреннем шаге.
-
-## Учебные программы
-
-Под руководителем загрузите в «Базу знаний» короткий PDF или DOCX с текстом. В разделе «Учебные программы» нажмите «Создать программу», укажите название, выберите источники и запустите генерацию. Черновик можно отредактировать, сохранить и опубликовать после проверки. Опубликованный курс открывается для просмотра.
-
-По умолчанию выбран режим `Fake` с демонстрационными материалами. Для разрешённого подключения к GroqCloud задайте в Backend `Ai__Provider=Groq`, UUID организации в `Ai__AllowedOrganizations__0` и ключ в .NET User Secrets или в `Ai__Groq__ApiKey`. Для User Secrets используйте ключ конфигурации `Ai:Groq:ApiKey`. Убедитесь, что передача выбранных документов разрешена. [Конструктор программ](docs/AI_LEARNING_DESIGNER.md), [настройки ИИ](docs/AI_INTEGRATION.md).
-
-## API
-
-| Метод и путь | Назначение |
-|---|---|
-| `GET /api/health` | Проверка HTTP-хоста |
-| `GET /api/auth/csrf-token` | Выдача токена для `X-CSRF-Token` |
-| `POST /api/auth/register` | Регистрация новой организации и её руководителя |
-| `POST /api/auth/login`, `POST /api/auth/logout` | Начало и завершение cookie-сессии |
-| `GET /api/auth/me`, `POST /api/auth/change-password` | Профиль и смена пароля |
-| `GET /api/organization` | Сведения о текущей организации |
-| `GET /api/employees`, `POST /api/employees` | Список и создание сотрудников |
-| `GET /api/employees/{id}`, `PATCH /api/employees/{id}/access` | Карточка сотрудника и управление доступом |
-| `GET /api/documents`, `POST /api/documents` | Страница списка и загрузка PDF/DOCX |
-| `GET /api/documents/{id}`, `DELETE /api/documents/{id}` | Метаданные и удаление |
-| `GET /api/documents/{id}/preview`, `GET /api/documents/{id}/download` | Фрагмент извлечённого текста и скачивание оригинала |
-| `GET /api/programs`, `GET /api/programs/{id}` | Список и карточка программы для руководителя |
-| `GET /api/programs/generation-settings`, `POST /api/programs/generate` | Режим генерации и создание черновика |
-| `PUT /api/programs/{id}`, `POST /api/programs/{id}/publish`, `DELETE /api/programs/{id}` | Редактирование, публикация и удаление черновика |
-
-В режиме Development [OpenAPI](https://localhost:7043/openapi/v1.json) описывает реализованные операции. Схемы и правила доступа также описаны в [REST-контрактах](docs/API_CONTRACTS.md).
-
-## Сборка и тесты
-
-```powershell
+```sh
 dotnet build
-$env:SKILLROUTE_TEST_CONNECTION = 'Host=localhost;Port=5432;Database=skillroute_test;Username=skillroute;Password=<локальный пароль>'
+# Задайте SKILLROUTE_TEST_CONNECTION на отдельную локальную skillroute_test
 dotnet test
-Set-Location src/frontend
+cd src/frontend
 npm run build
+SKILLROUTE_E2E_URL=https://localhost:5173 npm test
 ```
 
-Интеграционные тесты применяют миграцию только к локальной базе `skillroute_test`. При отсутствии `SKILLROUTE_TEST_CONNECTION` сценарии с PostgreSQL отображаются как пропущенные. `dotnet test --filter FullyQualifiedName~SkillRoute.UnitTests` из корня запускает только unit-тесты.
+Без подключения тестовой БД интеграционные тесты явно пропускаются. Без E2E URL пропускаются браузерные тесты, но проверка HTTP transport выполняется. Тесты создают синтетические данные; рабочую БД использовать нельзя. ИИ-тесты используют FakeLlmClient и не вызывают GroqCloud. Отдельный линтер не настроен.
 
-## Границы этапа
+## Документация
 
-Knowledge Base предоставляет `ReadReadySourcesAsync` для чтения текстов организации. Learning Designer предоставляет `PublishedCourseReader` для чтения опубликованных курсов. Назначение, прохождение и оценивание будут добавлены на этапе 4. [План разработки](docs/IMPLEMENTATION_PLAN.md).
-
-## Обучение — этап 4
-
-Руководитель открывает опубликованную программу и выбирает «Назначить сотрудникам». Назначения и результаты доступны в разделе «Назначения». Сотрудник после входа видит свои программы, проходит диагностику, получает рекомендации и сдаёт тест каждого урока. Порог — 70%, максимум три попытки. После всех успешных тестов программа автоматически завершается. История и прогресс сохраняются в PostgreSQL. Отдельные запросы к GroqCloud не выполняются. [Описание, API и ограничения](docs/AI_LEARNING_COACH.md).
-
-Браузерные проверки Learning Coach используют встроенный `node:test` и Playwright как драйвер. Запускайте только локальное приложение с `Ai:Provider=Fake`, отдельной `skillroute_test` и применёнными миграциями. При запущенных Backend/Frontend выполните из `src/frontend`:
-
-```powershell
-$env:SKILLROUTE_E2E_URL = 'https://localhost:5173'
-npm test
-```
-
-По умолчанию используется установленный Chrome (`SKILLROUTE_E2E_BROWSER=chrome`). Для Chromium можно выполнить `npx playwright install chromium` и задать `SKILLROUTE_E2E_BROWSER=chromium`. Без `SKILLROUTE_E2E_URL` тест явно пропускается. Сценарий создаёт синтетические данные; рабочую базу использовать нельзя. Проверка этапа 4 прошла на Node 24.24.0; установленный Node 22.21.0 вызвал ошибку Vite HMR, поэтому для воспроизведения используйте проверенный Node 24. [Технический отчёт и приёмка](docs/STAGE_4_REPORT.md).
-
-## Переговоры — этап 5
-
-Руководитель создаёт сценарий из опубликованной программы, сохраняет и активирует его. После диагностики сотрудник открывает «Практические тренировки», ведёт диалог и завершает его для оценки по пяти критериям. В разделе «Переговоры» руководитель видит сценарии и результаты команды. Учебная программа завершается по прежним правилам тестов уроков.
-
-По умолчанию используется явно обозначенный FakeLlmClient. Для GroqCloud нужны Ai:Provider=Groq, секрет Backend и разрешённая организация. Dialogue=openai/gpt-oss-20b, Primary=openai/gpt-oss-120b. Настройки Simulator: 8 сообщений до 1000 символов, 3 сессии на сценарий, 3 попытки оценки. Новые browser tests запускаются той же командой npm test с SKILLROUTE_E2E_URL на отдельной тестовой базе. Реальные ИИ-запросы не выполнялись. [Описание, API и ограничения](docs/AI_SALES_SIMULATOR.md).
-
-[Технический отчёт этапа 5 и все критерии приёмки](docs/STAGE_5_REPORT.md).
-
-## Аналитика — этап 6
-
-Manager открывает «Аналитика»: показатели организации, опубликованных программ, сотрудников и конкретных назначений. Employee открывает «Мои результаты» и видит собственные диагностики, тесты и практику. Отчёты показывают реальные данные PostgreSQL, лучшие попытки и сохранённые рекомендации. Без оценок отображается «Нет данных», теория и практика не объединяются в кадровый рейтинг.
-
-Новых миграций нет. Reporting:WeakSkillThreshold задаёт порог внимания к критерию переговоров (по умолчанию ниже 3/5). API только читает данные, запросы GroqCloud не нужны. Графики используют SVG/CSS без новых библиотек. Браузерные тесты запускаются прежним npm test с SKILLROUTE_E2E_URL на отдельной локальной skillroute_test. Они выполняются последовательно, чтобы фикстуры трёх этапов не превышали штатный лимит генераций Designer. [Формулы, API, безопасность и ограничения](docs/REPORTING.md).
-
-[Технический отчёт этапа 6 и подтверждение 30 критериев](docs/STAGE_6_REPORT.md).
+- [Требования](docs/REQUIREMENTS.md), [архитектура](docs/ARCHITECTURE.md), [данные и миграция](docs/DATABASE.md).
+- [API](docs/API_CONTRACTS.md), [ИИ](docs/AI_INTEGRATION.md), [тренажёр](docs/AI_SALES_SIMULATOR.md), [Frontend](docs/FRONTEND.md).
+- [План реализации](docs/IMPLEMENTATION_PLAN.md), [план голоса](docs/VOICE_SIMULATOR_PLAN.md).
+- [Аудит реструктуризации](docs/RESTRUCTURE_AUDIT.md), [итоговый отчёт](docs/RESTRUCTURE_REPORT.md).
+- [Архив прежней учебной MVP](docs/archive/learning-mvp/README.md) — исторические документы, не текущие инструкции.

@@ -14,6 +14,7 @@ internal static class IdentityModule
     internal const string OrganizationAccess = "organization-access";
     internal const string ManagerAccess = "manager-access";
 
+    internal const string EmployeeAccess = "employee-simulator";
     internal static void AddIdentityAndOrganizations(this IServiceCollection services, IConfiguration configuration)
     {
         var requestsPerMinute = configuration.GetValue("Authentication:RequestsPerMinute", 40);
@@ -87,6 +88,8 @@ internal static class IdentityModule
             .AddPolicy(OrganizationAccess, policy => policy.RequireAuthenticatedUser().RequireAssertion(context =>
                 context.Resource is HttpContext http &&
                 http.RequestServices.GetRequiredService<AuthenticatedUser>().User is { MustChangePassword: false }))
+            .AddPolicy(EmployeeAccess, policy => policy.RequireAuthenticatedUser().RequireAssertion(context =>
+                context.Resource is HttpContext http && http.RequestServices.GetRequiredService<AuthenticatedUser>().User is { MustChangePassword: false, Role: UserRole.Employee }))
             .AddPolicy(ManagerAccess, policy => policy.RequireAuthenticatedUser().RequireAssertion(context =>
                 context.Resource is HttpContext http &&
                 http.RequestServices.GetRequiredService<AuthenticatedUser>().User is

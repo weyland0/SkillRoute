@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { Link, useLocation, useNavigate, useParams } from 'react-router-dom';
+import { useUnsavedChanges } from '../../shared/useUnsavedChanges';
 import { ApiError, problemMessage } from '../../shared/api';
 import { documentsApi, type DocumentPreview, type KnowledgeDocument } from './documentsApi';
 
@@ -38,7 +39,7 @@ export function KnowledgeBase() {
   }, [loadVersion]);
 
   async function loadMore() {
-    if (!nextCursor) return;
+    if (!nextCursor || pagination.current) return;
     const controller = new AbortController();
     pagination.current = controller;
     setError('');
@@ -51,6 +52,7 @@ export function KnowledgeBase() {
     } catch (failure) {
       if (!controller.signal.aborted) setError(problemMessage(failure));
     } finally {
+      pagination.current = null;
       if (!controller.signal.aborted) setLoadingMore(false);
     }
   }
@@ -93,6 +95,7 @@ function UploadPanel({ onUploaded }: { onUploaded: (document: KnowledgeDocument)
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
   const pending = useRef<AbortController | null>(null);
+  const allowNavigation = useUnsavedChanges(!!selection || busy);
   useEffect(() => () => pending.current?.abort(), []);
 
   async function submit(event: FormEvent<HTMLFormElement>) {
@@ -104,7 +107,7 @@ function UploadPanel({ onUploaded }: { onUploaded: (document: KnowledgeDocument)
     pending.current = controller;
     try {
       const document = await documentsApi.upload(selection.file, selection.key, controller.signal);
-      if (!controller.signal.aborted) onUploaded(document);
+      if (!controller.signal.aborted) { allowNavigation(); onUploaded(document); }
     } catch (failure) {
       if (!controller.signal.aborted) setError(problemMessage(failure));
     } finally {
@@ -116,13 +119,16 @@ function UploadPanel({ onUploaded }: { onUploaded: (document: KnowledgeDocument)
   return (
     <section className="panel knowledge-upload" aria-labelledby="upload-heading">
       <h2 id="upload-heading">Загрузить документ</h2>
-      <p className="muted">PDF с текстовым слоем или DOCX.</p>
+      <p className="muted">PDF с текстовым слоем или DOCX, до 10 МиБ.</p>
       {error && <p className="notice error" role="alert">{error}</p>}
       <form className="form" onSubmit={submit}>
         <label className="file-picker">
           <input type="file" name="file" aria-label="Выбрать файл" accept=".pdf,.docx" disabled={busy} onChange={(event) => {
             setError('');
             const file = event.currentTarget.files?.[0];
+            if (file && (!/\.(pdf|docx)$/i.test(file.name) || file.size === 0 || file.size > 10 * 1024 * 1024)) {
+              setError(file.size === 0 ? 'Выбранный файл пуст.' : file.size > 10 * 1024 * 1024 ? 'Файл превышает 10 МиБ.' : 'Выберите PDF или DOCX.'); setSelection(null); event.currentTarget.value = ''; return;
+            }
             setSelection(file ? { file, key: crypto.randomUUID() } : null);
           }} />
           <span className="button button-outline" aria-hidden="true">Выбрать файл</span>
@@ -144,9 +150,11 @@ export function DocumentDetails() {
   const [confirm, setConfirm] = useState(false);
   const [busy, setBusy] = useState<'download' | 'delete' | null>(null);
   const action = useRef<AbortController | null>(null);
+  const [revision, setRevision] = useState(0);
 
   useEffect(() => {
     if (!id) return;
+    setDetail(null); setLoadError(''); setActionError(''); setConfirm(false); setBusy(null); action.current = null;
     const controller = new AbortController();
     Promise.all([documentsApi.get(id, controller.signal), documentsApi.preview(id, controller.signal)])
       .then(([document, preview]) => {
@@ -158,9 +166,10 @@ export function DocumentDetails() {
       controller.abort();
       action.current?.abort();
     };
-  }, [id]);
+  }, [id, revision]);
 
   async function download(document: KnowledgeDocument) {
+    if (action.current) return;
     const controller = new AbortController();
     action.current = controller;
     setBusy('download');
@@ -176,11 +185,12 @@ export function DocumentDetails() {
     } catch (failure) {
       if (!controller.signal.aborted) setActionError(problemMessage(failure));
     } finally {
-      if (!controller.signal.aborted) setBusy(null);
+      if (!controller.signal.aborted) { action.current = null; setBusy(null); }
     }
   }
 
   async function remove(document: KnowledgeDocument) {
+    if (action.current) return;
     const controller = new AbortController();
     action.current = controller;
     setBusy('delete');
@@ -196,14 +206,14 @@ export function DocumentDetails() {
       }
       setActionError(problemMessage(failure));
     } finally {
-      if (!controller.signal.aborted) setBusy(null);
+      if (!controller.signal.aborted) { action.current = null; setBusy(null); }
     }
   }
 
   return (
     <>
       <Link to="/documents" className="back">← К документам</Link>
-      {loadError && <p className="notice error" role="alert">{loadError}</p>}
+      {loadError && <div className="notice error" role="alert">{loadError}<button className="text-button" onClick={() => setRevision(x => x + 1)}>Повторить загрузку</button></div>}
       {(!detail || detail.document.id !== id) && !loadError && <p role="status">Загружаем документ…</p>}
       {detail?.document.id === id && detail && !loadError && (
         <>
@@ -215,6 +225,7 @@ export function DocumentDetails() {
             <p className="notice success" role="status">Документ загружен, текст извлечён.</p>}
           {actionError && <p className="notice error" role="alert">{actionError}</p>}
           <div className="actions document-actions">
+            <Link className="button button-outline" to="/simulator/scenarios/new">Создать сценарий с документами</Link>
             <button type="button" className="button button-primary" disabled={!!busy}
               onClick={() => void download(detail.document)}>{busy === 'download' ? 'Скачиваем…' : 'Скачать оригинал'}</button>
             <button type="button" className="button button-danger" disabled={!!busy || confirm} onClick={() => setConfirm(true)}>

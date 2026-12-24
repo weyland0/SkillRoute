@@ -6,13 +6,10 @@ internal sealed class AiOptions
     public GroqOptions Groq { get; set; } = new();
     public AiModels Models { get; set; } = new();
     public Guid[] AllowedOrganizations { get; set; } = [];
-    public int MaxInputBytes { get; set; } = 5200;
     public int MaxOutputTokens { get; set; } = 2300;
     public int TimeoutSeconds { get; set; } = 55;
     public int MaxAttempts { get; set; } = 2;
     public int MaxRetryDelaySeconds { get; set; } = 4;
-    public int MaxConcurrentGenerations { get; set; } = 2;
-    public int MaxGenerationsPerMinute { get; set; } = 4;
 }
 
 internal sealed class GroqOptions

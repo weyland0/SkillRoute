@@ -23,6 +23,29 @@ namespace SkillRoute.Api.Modules.SalesSimulator.Migrations
 
             NpgsqlModelBuilderExtensions.UseIdentityByDefaultColumns(modelBuilder);
 
+            modelBuilder.Entity("SkillRoute.Api.Modules.SalesSimulator.SalesScenarioDocument", b =>
+                {
+                    b.Property<Guid>("ScenarioId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("DocumentId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("OrganizationId")
+                        .HasColumnType("uuid");
+
+                    b.Property<int>("SortOrder")
+                        .HasColumnType("integer");
+
+                    b.HasKey("ScenarioId", "DocumentId");
+
+                    b.HasIndex("OrganizationId", "DocumentId");
+
+                    b.HasIndex("OrganizationId", "ScenarioId");
+
+                    b.ToTable("scenario_documents", "simulator");
+                });
+
             modelBuilder.Entity("SkillRoute.Api.Modules.SalesSimulator.SimulationEvaluation", b =>
                 {
                     b.Property<Guid>("Id")
@@ -118,7 +141,15 @@ namespace SkillRoute.Api.Modules.SalesSimulator.Migrations
                     b.Property<DateTimeOffset>("CreatedAtUtc")
                         .HasColumnType("timestamp with time zone");
 
+                    b.Property<Guid?>("CreatedByUserId")
+                        .HasColumnType("uuid");
+
                     b.Property<string>("CustomerBehavior")
+                        .IsRequired()
+                        .HasMaxLength(800)
+                        .HasColumnType("character varying(800)");
+
+                    b.Property<string>("CustomerNeeds")
                         .IsRequired()
                         .HasMaxLength(800)
                         .HasColumnType("character varying(800)");
@@ -150,7 +181,7 @@ namespace SkillRoute.Api.Modules.SalesSimulator.Migrations
                     b.Property<Guid>("OrganizationId")
                         .HasColumnType("uuid");
 
-                    b.Property<Guid>("ProgramId")
+                    b.Property<Guid?>("ProgramId")
                         .HasColumnType("uuid");
 
                     b.Property<string>("Situation")
@@ -167,13 +198,18 @@ namespace SkillRoute.Api.Modules.SalesSimulator.Migrations
                         .HasMaxLength(160)
                         .HasColumnType("character varying(160)");
 
+                    b.Property<DateTimeOffset>("UpdatedAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
                     b.Property<int>("Version")
                         .IsConcurrencyToken()
                         .HasColumnType("integer");
 
                     b.HasKey("Id");
 
-                    b.HasIndex("OrganizationId", "ProgramId", "Status");
+                    b.HasIndex("OrganizationId", "CreatedByUserId");
+
+                    b.HasIndex("OrganizationId", "Status");
 
                     b.ToTable("scenarios", "simulator", t =>
                         {
@@ -187,7 +223,7 @@ namespace SkillRoute.Api.Modules.SalesSimulator.Migrations
                         .ValueGeneratedOnAdd()
                         .HasColumnType("uuid");
 
-                    b.Property<Guid>("AssignmentId")
+                    b.Property<Guid?>("AssignmentId")
                         .HasColumnType("uuid");
 
                     b.Property<DateTimeOffset?>("CompletedAtUtc")
@@ -213,7 +249,7 @@ namespace SkillRoute.Api.Modules.SalesSimulator.Migrations
                     b.Property<Guid>("OrganizationId")
                         .HasColumnType("uuid");
 
-                    b.Property<Guid>("ProgramId")
+                    b.Property<Guid?>("ProgramId")
                         .HasColumnType("uuid");
 
                     b.Property<DateTimeOffset?>("RetryAfterUtc")
@@ -240,11 +276,7 @@ namespace SkillRoute.Api.Modules.SalesSimulator.Migrations
 
                     b.HasAlternateKey("OrganizationId", "Id");
 
-                    b.HasIndex("OrganizationId", "ProgramId");
-
                     b.HasIndex("OrganizationId", "ScenarioId");
-
-                    b.HasIndex("OrganizationId", "AssignmentId", "ScenarioId");
 
                     b.HasIndex("OrganizationId", "EmployeeId", "ScenarioId")
                         .IsUnique()
@@ -253,43 +285,13 @@ namespace SkillRoute.Api.Modules.SalesSimulator.Migrations
                     b.HasIndex("OrganizationId", "EmployeeId", "StartRequestId")
                         .IsUnique();
 
+                    b.HasIndex("OrganizationId", "EmployeeId", "StartedAtUtc");
+
                     b.ToTable("sessions", "simulator", t =>
                         {
                             t.HasCheckConstraint("ck_evaluation_status", "\"EvaluationStatus\" IN ('notStarted','completed','failed')");
 
                             t.HasCheckConstraint("ck_session_status", "\"Status\" IN ('active','completed','abandoned')");
-                        });
-                });
-
-            modelBuilder.Entity("SkillRoute.Api.Modules.SalesSimulator.SimulatorAssignmentKey", b =>
-                {
-                    b.Property<Guid>("OrganizationId")
-                        .HasColumnType("uuid");
-
-                    b.Property<Guid>("Id")
-                        .HasColumnType("uuid");
-
-                    b.HasKey("OrganizationId", "Id");
-
-                    b.ToTable("assignments", "learning", t =>
-                        {
-                            t.ExcludeFromMigrations();
-                        });
-                });
-
-            modelBuilder.Entity("SkillRoute.Api.Modules.SalesSimulator.SimulatorProgramKey", b =>
-                {
-                    b.Property<Guid>("OrganizationId")
-                        .HasColumnType("uuid");
-
-                    b.Property<Guid>("Id")
-                        .HasColumnType("uuid");
-
-                    b.HasKey("OrganizationId", "Id");
-
-                    b.ToTable("programs", "designer", t =>
-                        {
-                            t.ExcludeFromMigrations();
                         });
                 });
 
@@ -307,6 +309,16 @@ namespace SkillRoute.Api.Modules.SalesSimulator.Migrations
                         {
                             t.ExcludeFromMigrations();
                         });
+                });
+
+            modelBuilder.Entity("SkillRoute.Api.Modules.SalesSimulator.SalesScenarioDocument", b =>
+                {
+                    b.HasOne("SkillRoute.Api.Modules.SalesSimulator.SimulationScenario", null)
+                        .WithMany("Documents")
+                        .HasForeignKey("OrganizationId", "ScenarioId")
+                        .HasPrincipalKey("OrganizationId", "Id")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
                 });
 
             modelBuilder.Entity("SkillRoute.Api.Modules.SalesSimulator.SimulationEvaluation", b =>
@@ -329,30 +341,17 @@ namespace SkillRoute.Api.Modules.SalesSimulator.Migrations
 
             modelBuilder.Entity("SkillRoute.Api.Modules.SalesSimulator.SimulationScenario", b =>
                 {
-                    b.HasOne("SkillRoute.Api.Modules.SalesSimulator.SimulatorProgramKey", null)
+                    b.HasOne("SkillRoute.Api.Modules.SalesSimulator.SimulatorUserKey", null)
                         .WithMany()
-                        .HasForeignKey("OrganizationId", "ProgramId")
-                        .OnDelete(DeleteBehavior.Restrict)
-                        .IsRequired();
+                        .HasForeignKey("OrganizationId", "CreatedByUserId")
+                        .OnDelete(DeleteBehavior.Restrict);
                 });
 
             modelBuilder.Entity("SkillRoute.Api.Modules.SalesSimulator.SimulationSession", b =>
                 {
-                    b.HasOne("SkillRoute.Api.Modules.SalesSimulator.SimulatorAssignmentKey", null)
-                        .WithMany()
-                        .HasForeignKey("OrganizationId", "AssignmentId")
-                        .OnDelete(DeleteBehavior.Restrict)
-                        .IsRequired();
-
                     b.HasOne("SkillRoute.Api.Modules.SalesSimulator.SimulatorUserKey", null)
                         .WithMany()
                         .HasForeignKey("OrganizationId", "EmployeeId")
-                        .OnDelete(DeleteBehavior.Restrict)
-                        .IsRequired();
-
-                    b.HasOne("SkillRoute.Api.Modules.SalesSimulator.SimulatorProgramKey", null)
-                        .WithMany()
-                        .HasForeignKey("OrganizationId", "ProgramId")
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired();
 
@@ -362,6 +361,11 @@ namespace SkillRoute.Api.Modules.SalesSimulator.Migrations
                         .HasPrincipalKey("OrganizationId", "Id")
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired();
+                });
+
+            modelBuilder.Entity("SkillRoute.Api.Modules.SalesSimulator.SimulationScenario", b =>
+                {
+                    b.Navigation("Documents");
                 });
 
             modelBuilder.Entity("SkillRoute.Api.Modules.SalesSimulator.SimulationSession", b =>

@@ -5,7 +5,11 @@ internal sealed class SimulationScenario
 {
     public Guid Id { get; set; }
     public Guid OrganizationId { get; set; }
-    public Guid ProgramId { get; set; }
+    public Guid? ProgramId { get; set; }
+    public Guid? CreatedByUserId { get; set; }
+    public string CustomerNeeds { get; set; } = "";
+    public DateTimeOffset UpdatedAtUtc { get; set; }
+    public List<SalesScenarioDocument> Documents { get; set; } = [];
     public string Status { get; set; } = "draft";
     public int Version { get; set; } = 1;
     public string Title { get; set; } = "";
@@ -22,9 +26,9 @@ internal sealed class SimulationSession
 {
     public Guid Id { get; set; }
     public Guid OrganizationId { get; set; }
-    public Guid AssignmentId { get; set; }
+    public Guid? AssignmentId { get; set; }
     public Guid ScenarioId { get; set; }
-    public Guid ProgramId { get; set; }
+    public Guid? ProgramId { get; set; }
     public Guid EmployeeId { get; set; }
     public Guid StartRequestId { get; set; }
     public string Status { get; set; } = "active";
@@ -61,8 +65,13 @@ internal sealed class SimulationEvaluation
     public DateTimeOffset CreatedAtUtc { get; set; }
 }
 internal sealed class SimulatorUserKey { public Guid OrganizationId { get; set; } public Guid Id { get; set; } }
-internal sealed class SimulatorProgramKey { public Guid OrganizationId { get; set; } public Guid Id { get; set; } }
-internal sealed class SimulatorAssignmentKey { public Guid OrganizationId { get; set; } public Guid Id { get; set; } }
+internal sealed class SalesScenarioDocument
+{
+    public Guid OrganizationId { get; set; }
+    public Guid ScenarioId { get; set; }
+    public Guid DocumentId { get; set; }
+    public int SortOrder { get; set; }
+}
 internal sealed class SimulatorDbContext(DbContextOptions<SimulatorDbContext> options) : DbContext(options)
 {
     public DbSet<SimulationScenario> Scenarios => Set<SimulationScenario>();
@@ -73,17 +82,23 @@ internal sealed class SimulatorDbContext(DbContextOptions<SimulatorDbContext> op
     {
         b.HasDefaultSchema("simulator");
         b.Entity<SimulatorUserKey>(e => { e.ToTable("users", "identity", t => t.ExcludeFromMigrations()); e.HasKey(x => new { x.OrganizationId, x.Id }); });
-        b.Entity<SimulatorProgramKey>(e => { e.ToTable("programs", "designer", t => t.ExcludeFromMigrations()); e.HasKey(x => new { x.OrganizationId, x.Id }); });
-        b.Entity<SimulatorAssignmentKey>(e => { e.ToTable("assignments", "learning", t => t.ExcludeFromMigrations()); e.HasKey(x => new { x.OrganizationId, x.Id }); });
         b.Entity<SimulationScenario>(e => {
             e.ToTable("scenarios", t => t.HasCheckConstraint("ck_scenario_status", "\"Status\" IN ('draft','active','archived')"));
             e.HasAlternateKey(x => new { x.OrganizationId, x.Id });
-            e.HasOne<SimulatorProgramKey>().WithMany().HasForeignKey(x => new { x.OrganizationId, Id = x.ProgramId }).OnDelete(DeleteBehavior.Restrict);
             e.Property(x => x.Title).HasMaxLength(160); e.Property(x => x.Description).HasMaxLength(600);
             e.Property(x => x.EmployeeGoal).HasMaxLength(800); e.Property(x => x.CustomerRole).HasMaxLength(400);
             e.Property(x => x.Situation).HasMaxLength(1200); e.Property(x => x.CustomerBehavior).HasMaxLength(800);
             e.Property(x => x.OpeningMessage).HasMaxLength(1000); e.Property(x => x.Version).IsConcurrencyToken();
-            e.HasIndex(x => new { x.OrganizationId, x.ProgramId, x.Status });
+            e.Property(x => x.CustomerNeeds).HasMaxLength(800);
+            e.HasOne<SimulatorUserKey>().WithMany().HasForeignKey(x => new { x.OrganizationId, Id = x.CreatedByUserId }).OnDelete(DeleteBehavior.Restrict);
+            e.HasMany(x => x.Documents).WithOne().HasForeignKey(x => new { x.OrganizationId, x.ScenarioId }).HasPrincipalKey(x => new { x.OrganizationId, x.Id }).OnDelete(DeleteBehavior.Cascade);
+            e.HasIndex(x => new { x.OrganizationId, x.Status });
+        });
+        b.Entity<SalesScenarioDocument>(e => {
+            e.ToTable("scenario_documents");
+            e.HasKey(x => new { x.ScenarioId, x.DocumentId });
+            e.HasIndex(x => new { x.OrganizationId, x.DocumentId });
+            // No document FK: deleting a source must not delete scenario/history. Revalidate on start.
         });
         b.Entity<SimulationSession>(e => {
             e.ToTable("sessions", t => {
@@ -94,11 +109,9 @@ internal sealed class SimulatorDbContext(DbContextOptions<SimulatorDbContext> op
             e.Property(x => x.ScenarioSnapshot).HasColumnType("jsonb");
             e.HasIndex(x => new { x.OrganizationId, x.EmployeeId, x.StartRequestId }).IsUnique();
             e.HasIndex(x => new { x.OrganizationId, x.EmployeeId, x.ScenarioId }).IsUnique().HasFilter("\"Status\" = 'active'");
-            e.HasIndex(x => new { x.OrganizationId, x.AssignmentId, x.ScenarioId });
-            e.HasOne<SimulatorAssignmentKey>().WithMany().HasForeignKey(x => new { x.OrganizationId, Id = x.AssignmentId }).OnDelete(DeleteBehavior.Restrict);
+            e.HasIndex(x => new { x.OrganizationId, x.EmployeeId, x.StartedAtUtc });
             e.HasOne<SimulatorUserKey>().WithMany().HasForeignKey(x => new { x.OrganizationId, Id = x.EmployeeId }).OnDelete(DeleteBehavior.Restrict);
             e.HasOne<SimulationScenario>().WithMany().HasForeignKey(x => new { x.OrganizationId, Id = x.ScenarioId }).HasPrincipalKey(x => new { x.OrganizationId, x.Id }).OnDelete(DeleteBehavior.Restrict);
-            e.HasOne<SimulatorProgramKey>().WithMany().HasForeignKey(x => new { x.OrganizationId, Id = x.ProgramId }).OnDelete(DeleteBehavior.Restrict);
             e.HasMany(x => x.Messages).WithOne().HasForeignKey(x => x.SessionId);
             e.HasOne(x => x.Evaluation).WithOne().HasForeignKey<SimulationEvaluation>(x => x.SessionId);
         });
