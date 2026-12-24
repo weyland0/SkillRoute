@@ -9,3 +9,5 @@ Complete сначала сохраняет закрытие диалога, за
 Manager читает результаты своих сотрудников, Employee только свои. Reporting агрегирует только практику, не объединяет её с теорией или кадровым рейтингом. Архивирование закрывает новые старты, сохраняет историю/активные сессии. Существующие исторические снимки читаются совместимо и не перезаписываются.
 
 Конфигурация Simulator: MaxEmployeeMessages, MaxSessionsPerScenario, MaxMessageCharacters, MaxReplyCharacters, MaxDocumentBytes, MaxContextBytes, MaxConcurrentRequests, MaxEvaluationAttempts, EvaluationRetrySeconds. Модели и транспорт см. [AI Integration](AI_INTEGRATION.md), endpoints см. [API](API_CONTRACTS.md).
+
+Голосовой режим добавляет только преобразование аудио в текст и browser озвучивание; Send, история и пять критериев те же. [Описание](VOICE_SIMULATOR.md).

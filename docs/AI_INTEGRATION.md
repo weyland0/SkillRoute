@@ -11,3 +11,7 @@ Simulator формирует инструкцию клиента/оценки о
 Снимок источников сохраняется на старте и используется на каждом ходе и оценивании; изменения/удаление документов не переписывают историю. Значение хранится в исторической колонке CourseContext без изменения существующих данных. Новые сессии не требуют курсов/назначений.
 
 Fake поддерживает только sales_dialogue и sales_evaluation; фиксированная демонстрационная оценка помечена в UI и не измеряет реальные навыки. Автоматические тесты не вызывают Groq. [Контракт тренажёра](AI_SALES_SIMULATOR.md), [план голоса](VOICE_SIMULATOR_PLAN.md).
+
+## Распознавание речи
+
+IAudioTranscriptionService: GroqAudioTranscriptionService и FakeAudioTranscriptionService. Провайдер выбирается общим Ai:Provider, тот же Groq BaseUrl/ApiKey/AllowedOrganizations, HttpClientFactory без HTTP logger, те же bounded retries/timeout/Retry-After. POST audio/transcriptions передаёт file/model=Speech:Model (whisper-large-v3-turbo)/language=ru/response_format=verbose_json. Полные документы/prompts не передаются. Provider response ограничен 64 КиБ, пустой/невалидный ответ и высокий no_speech_prob отвергаются; duration проверяется повторно. Никаких аудиоданных/сырого ответа в логах или storage. [Полное описание](VOICE_SIMULATOR.md).

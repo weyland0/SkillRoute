@@ -13,4 +13,5 @@
     <ProjectReference Include="../../../src/backend/SkillRoute.Api/SkillRoute.Api.csproj" />
     <Using Include="Xunit" />
   </ItemGroup>
+  <ItemGroup><Compile Include="../Fixtures/AudioFixture.cs" Link="Fixtures/AudioFixture.cs" /></ItemGroup>
 </Project>

@@ -26,12 +26,12 @@
 
 - GET `/api/simulator/available-scenarios`: активные своей организации, только `id,title,description,employeeGoal,remainingSessions,activeSessionId`. Скрытые поведение/потребности/возражения/контекст не выдаются.
 - POST `/api/simulator/sessions`: **`{scenarioId,requestId}`**; AssignmentId/ProgramId/диагностика не нужны. Повтор того же requestId возвращает ту же сессию; другое содержимое — 409. Только active-сценарий той же организации. Квота 3 сессии по сотруднику/сценарию, не более одной active.
-- POST `/api/simulator/sessions/{id}/messages`: `{clientMessageId,text}`. Текст до 1000 символов, до 8 реплик сотрудника. Повтор ID с тем же текстом не создаёт лишний ход; изменённый текст — 409. Будущий STT будет отправлять сюда тот же текстовый контракт.
+- POST `/api/simulator/sessions/{id}/messages`: `{clientMessageId,text}`. Текст до 1000 символов, до 8 реплик сотрудника. Повтор ID с тем же текстом не создаёт лишний ход; изменённый текст — 409. STT использует этот же текстовый контракт.
 - POST `/api/simulator/sessions/{id}/complete`: закрыть и оценить. Требуется хотя бы один ход сотрудника. Повтор успешного complete возвращает сохранённую оценку.
 - POST `/api/simulator/sessions/{id}/evaluation/retry`: только failed, cooldown и остаток попыток. Не более 3 попыток оценки.
 - GET `/api/simulator/my-sessions?scenarioId=&offset=0&limit=20`: только собственная история.
 
-GET `/api/simulator/sessions/{id}` и `/{id}/evaluation`: собственный Employee либо Manager той же организации. DTO SessionView: id/scenarioId/employeeId/employeeName/title/employeeGoal, статусы/даты, квоты, provider, messages, evaluation. AssignmentId/ProgramId и внутренние снимки не выдаются. Message: id/sequenceNumber/role/content/createdAtUtc. Evaluation: modelName/provider/totalScore/scorePercent/createdAtUtc/result. Result: пять criteria `{code,score,explanation,evidenceMessageNumbers}`, strengths/weaknesses/recommendations/summary. Итоговый процент вычисляет сервер.
+GET `/api/simulator/sessions/{id}` и `/{id}/evaluation`: собственный Employee либо Manager той же организации. DTO SessionView: id/scenarioId/employeeId/employeeName/title/employeeGoal/customerRole, статусы/даты, квоты, provider, messages, evaluation. AssignmentId/ProgramId и внутренние снимки не выдаются. Message: id/sequenceNumber/role/content/createdAtUtc. Evaluation: modelName/provider/totalScore/scorePercent/createdAtUtc/result. Result: пять criteria `{code,score,explanation,evidenceMessageNumbers}`, strengths/weaknesses/recommendations/summary. Итоговый процент вычисляет сервер.
 
 Manager GET `/api/simulator/results?employeeId=&scenarioId=&offset=0&limit=20` — история своей команды. Employee этот endpoint недоступен.
 
@@ -44,3 +44,9 @@ SalesReport: metrics (счётчики, averageScore/bestScore nullable, latest 
 ## Удалённые контракты
 
 `/api/programs`, `/api/learning-assignments`, `/api/my-learning`, `/api/my-learning/{assignment}/simulator/*`, `/api/reports/programs`, `/employees`, `/assignments`, теоретические `/api/my-reports/overview` и `/assignments/*` больше не зарегистрированы (404). Старые frontend клиенты должны обновиться вместе с Backend. Identity/Knowledge и команды диалога/оценки сохранены. Новые поля/сигнатуры — намеренное изменение контракта по задаче реструктуризации.
+
+## Голосовой режим
+
+GET `/api/simulator/voice-settings` — Employee: maxAudioBytes/minSeconds/maxSeconds/mimeTypes/provider. POST `/api/simulator/sessions/{id}/transcriptions` — Employee/owner/organization/active с остатком ходов, CSRF и отдельным speech rate limit. Один multipart field `file`, WebM/Opus, Ogg/Opus или MP4/M4A. До 10 МиБ, 0.5–45с по конфигурации; сервер проверяет структуру/длительность и не сохраняет аудио. Ответ `{text,language:"ru"}`. Endpoint не создаёт сообщения, не вызывает диалоговый LLM и не сохраняет расшифровку; далее UI вызывает прежний Send. Повторная проверка active/квот после STT защищает гонку с завершением.
+
+Коды: 400 invalid_audio_multipart, 413 audio_too_large, 415 unsupported_audio, 422 empty_audio/invalid_audio/audio_duration/empty_transcription; 429 speech_busy либо provider rate limit с Retry-After, прежние auth/owner/status/AI ошибки. [Полный контракт и состояния](VOICE_SIMULATOR.md). Добавление customerRole к безопасному SessionView не меняет исторические snapshots/БД.

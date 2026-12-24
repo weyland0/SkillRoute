@@ -34,6 +34,7 @@ export type SimulationSession = {
   employeeName: string;
   title: string;
   employeeGoal: string;
+  customerRole: string;
   status: string;
   startedAtUtc: string;
   completedAtUtc: string | null;

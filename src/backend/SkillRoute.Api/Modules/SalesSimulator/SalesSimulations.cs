@@ -14,7 +14,7 @@ internal sealed record ScenarioView(Guid Id,Guid[] DocumentIds,string Status,int
 internal sealed record AvailableScenario(Guid Id,string Title,string Description,string EmployeeGoal,int RemainingSessions,Guid? ActiveSessionId);
 internal sealed record MessageView(Guid Id,int SequenceNumber,string Role,string Content,DateTimeOffset CreatedAtUtc);
 internal sealed record EvaluationView(string ModelName,string Provider,int TotalScore,int ScorePercent,DateTimeOffset CreatedAtUtc,EvaluationResult Result);
-internal sealed record SessionView(Guid Id,Guid ScenarioId,Guid EmployeeId,string EmployeeName,string Title,string EmployeeGoal,
+internal sealed record SessionView(Guid Id,Guid ScenarioId,Guid EmployeeId,string EmployeeName,string Title,string EmployeeGoal,string CustomerRole,
     string Status,DateTimeOffset StartedAtUtc,DateTimeOffset? CompletedAtUtc,string EvaluationStatus,string? EvaluationError,
     int EvaluationAttempts,DateTimeOffset? RetryAfterUtc,int RemainingMessages,int RemainingSessions,int MaxMessageCharacters,int RemainingEvaluationAttempts,string Provider,
     MessageView[] Messages,EvaluationView? Evaluation);
@@ -86,6 +86,15 @@ internal sealed class SalesSimulations(SimulatorDbContext db,ReadyKnowledgeSourc
             ScenarioSnapshot=JsonSerializer.Serialize(ScenarioDto(scenario),SimulationRules.Json),CourseContext=context};
         session.Messages.Add(Message(session,"customer",scenario.OpeningMessage,1));
         llm.Context(session,false);llm.Context(session,true);db.Sessions.Add(session);await Save(token);await tx.CommitAsync(token);return await View(session,token);
+    }
+    internal async Task EnsureCanTranscribe(Profile actor,Guid id,CancellationToken token)
+    {
+        if(actor.Role!=UserRole.Employee)throw new SimulationError(403,"forbidden","Employee access required.");
+        var state=await db.Sessions.AsNoTracking().Where(s=>s.OrganizationId==actor.OrganizationId && s.EmployeeId==actor.Id && s.Id==id)
+            .Select(s=>new {s.Status,Count=s.Messages.Count(m=>m.Role=="employee")}).SingleOrDefaultAsync(token)??throw Missing();
+        if(state.Status!="active")throw Conflict("simulation_closed");
+        if(state.Count>=Rules.MaxEmployeeMessages)throw Conflict("simulation_message_limit");
+        llm.Authorize(actor.OrganizationId);
     }
     internal async Task<SessionView> Get(Profile actor,Guid id,CancellationToken token)=>await View(await Session(actor,id,false,token),token);
     internal async Task<SessionView> Send(Profile actor,Guid id,SendSimulationMessage input,CancellationToken token)
@@ -205,7 +214,7 @@ internal sealed class SalesSimulations(SimulatorDbContext db,ReadyKnowledgeSourc
         var employee=(await users.GetUsersAsync(s.OrganizationId,[s.EmployeeId],token)).SingleOrDefault();
         var remainingSessions=await db.Scenarios.AnyAsync(x=>x.OrganizationId==s.OrganizationId && x.Id==s.ScenarioId && x.Status=="active",token)
             ?Math.Max(0,Rules.MaxSessionsPerScenario-await db.Sessions.CountAsync(x=>x.OrganizationId==s.OrganizationId && x.ScenarioId==s.ScenarioId && x.EmployeeId==s.EmployeeId,token)):0;
-        return new(s.Id,s.ScenarioId,s.EmployeeId,employee?.DisplayName??"Сотрудник",snapshot.Title,snapshot.EmployeeGoal,s.Status,s.StartedAtUtc,s.CompletedAtUtc,
+        return new(s.Id,s.ScenarioId,s.EmployeeId,employee?.DisplayName??"Сотрудник",snapshot.Title,snapshot.EmployeeGoal,snapshot.CustomerRole,s.Status,s.StartedAtUtc,s.CompletedAtUtc,
             s.EvaluationStatus,s.EvaluationError,s.EvaluationAttempts,s.RetryAfterUtc,Math.Max(0,Rules.MaxEmployeeMessages-s.Messages.Count(m=>m.Role=="employee")),remainingSessions,Rules.MaxMessageCharacters,Math.Max(0,Rules.MaxEvaluationAttempts-s.EvaluationAttempts),ai.Value.Provider,
             s.Messages.OrderBy(m=>m.SequenceNumber).Select(m=>new MessageView(m.Id,m.SequenceNumber,m.Role,m.Content,m.CreatedAtUtc)).ToArray(),
             s.Evaluation is {} e?new(e.ModelName,e.Provider,e.TotalScore,e.ScorePercent,e.CreatedAtUtc,JsonSerializer.Deserialize<EvaluationResult>(e.ResultJson,SimulationRules.Json)!):null);

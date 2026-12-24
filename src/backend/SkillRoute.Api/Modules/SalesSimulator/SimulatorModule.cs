@@ -1,3 +1,4 @@
+using Microsoft.Extensions.Options;
 using Microsoft.EntityFrameworkCore;
 using SkillRoute.Api.Http;
 using SkillRoute.Api.Modules.AiIntegration;
@@ -12,10 +13,16 @@ internal static class SimulatorModule
         services.AddOptions<SimulatorOptions>().BindConfiguration("Simulator").Validate(o=>o.MaxEmployeeMessages is >=1 and <=8 && o.MaxSessionsPerScenario is >=1 and <=10 &&
             o.MaxMessageCharacters is >=1 and <=1000 && o.MaxReplyCharacters is >=100 and <=4000 && o.MaxDocumentBytes is >=1000 and <=128000 && o.MaxContextBytes is >=8000 and <=256000 &&
             o.MaxConcurrentRequests is >=1 and <=8 && o.MaxEvaluationAttempts is >=1 and <=5 && o.EvaluationRetrySeconds is >=0 and <=3600,"Invalid Simulator configuration.").ValidateOnStart();
+        services.AddKeyedSingleton(VoiceEndpoints.Slots,(provider,_)=>new SemaphoreSlim(provider.GetRequiredService<IOptions<SpeechOptions>>().Value.ConcurrentRequests));
+        services.AddRateLimiter(options=>options.AddPolicy(VoiceEndpoints.Rate,context=>System.Threading.RateLimiting.RateLimitPartition.GetFixedWindowLimiter(
+            context.User.FindFirst(System.Security.Claims.ClaimTypes.NameIdentifier)?.Value??"anonymous",_=>new System.Threading.RateLimiting.FixedWindowRateLimiterOptions {
+                PermitLimit=context.RequestServices.GetRequiredService<IOptions<SpeechOptions>>().Value.RequestsPerMinute,Window=TimeSpan.FromMinutes(1),QueueLimit=0
+            })));
         services.AddScoped<SimulationAi>();services.AddScoped<SalesSimulations>();services.AddScoped<SimulationResultsReader>();services.AddScoped<SimulationReportReader>();
     }
     internal static void MapSalesSimulator(this WebApplication app)
     {
+        app.MapVoice();
         var managers=Configure(app.MapGroup("/api/simulator").RequireAuthorization(IdentityModule.ManagerAccess));
         managers.MapPost("/scenarios",async(ScenarioInput x,AuthenticatedUser u,SalesSimulations s,CancellationToken t)=>{
             var result=await s.SaveScenario(Profile.From(u.Require()),null,x,t);return TypedResults.Created($"/api/simulator/scenarios/{result.Id}",result);

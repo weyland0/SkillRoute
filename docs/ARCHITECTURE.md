@@ -17,4 +17,4 @@ Start: Employee + своя организация + active-сценарий + к
 
 Frontend хранит session-state в SessionProvider, использует общий Layout и React Router data router для Back/Forward защиты несохранённых полей. Совместные GET существуют только на время выполнения; смена сессии сбрасывает чтения. Backend всегда повторяет проверки доступа. [UI](FRONTEND.md), [REST](API_CONTRACTS.md), [данные](DATABASE.md).
 
-Будущий голос должен преобразовывать аудио в текст и вызывать ту же команду отправки сообщения. Отдельных голосовых сессий/правил оценки нет. [План](VOICE_SIMULATOR_PLAN.md).
+Голос реализован как отдельный STT endpoint, возвращающий текст без создания хода. IAudioTranscriptionService Groq/Fake находится в AI Integration, контейнерная валидация/авторизация — в Simulator. UI MediaRecorder и speechSynthesis используют прежнюю сессию/Send/оценку. Аудио живёт только в памяти запроса, схема БД не менялась. [Архитектура и ограничения голоса](VOICE_SIMULATOR.md), [план](VOICE_SIMULATOR_PLAN.md).

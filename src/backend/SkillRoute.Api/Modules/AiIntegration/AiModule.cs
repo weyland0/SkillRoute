@@ -23,6 +23,15 @@ internal static class AiModule
             })
             .ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false })
             .RemoveAllLoggers();
+        services.AddOptions<SpeechOptions>().BindConfiguration("Speech")
+            .Validate(o=>o.MaxAudioBytes is >0 and <=10485760 && o.MinSeconds>=.5 && o.MaxSeconds<=45 && o.MaxSeconds>o.MinSeconds &&
+                o.Model.Length is >0 and <=120 && o.RequestsPerMinute is >0 and <=60 && o.ConcurrentRequests is >0 and <=8,"Invalid Speech configuration.").ValidateOnStart();
+        services.AddHttpClient<GroqAudioTranscriptionService>((provider,http)=>{
+            http.BaseAddress=new Uri(provider.GetRequiredService<IOptions<AiOptions>>().Value.Groq.BaseUrl.TrimEnd('/')+"/");http.Timeout=Timeout.InfiniteTimeSpan;
+        }).ConfigurePrimaryHttpMessageHandler(()=>new HttpClientHandler {AllowAutoRedirect=false}).RemoveAllLoggers();
+        services.AddSingleton<FakeAudioTranscriptionService>();
+        services.AddScoped<IAudioTranscriptionService>(provider=>provider.GetRequiredService<IOptions<AiOptions>>().Value.Provider=="Groq"
+            ? provider.GetRequiredService<GroqAudioTranscriptionService>() : provider.GetRequiredService<FakeAudioTranscriptionService>());
         services.AddSingleton<FakeLlmClient>();
         services.AddScoped<ILlmClient>(provider =>
             provider.GetRequiredService<IOptions<AiOptions>>().Value.Provider == "Groq"

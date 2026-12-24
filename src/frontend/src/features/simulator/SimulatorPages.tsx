@@ -1,3 +1,4 @@
+import { useVoiceSession } from "./useVoiceSession";
 import { ConfirmationDialog } from "../../shared/Feedback";
 import { useUnsavedChanges } from "../../shared/useUnsavedChanges";
 import { useEffect, useRef, useState, type FormEvent } from "react";
@@ -572,7 +573,18 @@ export function SimulationChat() {
   const messages = useRef<HTMLDivElement>(null);
   const nearBottom = useRef(true);
   const [operation, setOperation] = useState<"send" | "evaluation">("send");
-  useUnsavedChanges(!!text.trim() || busy);
+  const voice = useVoiceSession(id, !manager, async (value, auto) => {
+    setText(value);
+    if (!session || value.length > session.maxMessageCharacters) {
+      setError("Расшифровка слишком длинная. Сократите текст перед отправкой.");
+      return;
+    }
+    if (auto) await sendMessage(value);
+  });
+  useUnsavedChanges(!!text.trim() || busy || voice.captureBusy);
+  useEffect(() => {
+    if (session?.status && session.status !== "active") voice.cancel();
+  }, [session?.status]);
   useEffect(() => {
     let active = true;
     setSession(null);
@@ -614,18 +626,33 @@ export function SimulationChat() {
   }, [session?.messages.length, busy]);
   async function send(e: FormEvent) {
     e.preventDefault();
-    if (!session || lock.current || !text.trim()) return;
+    if (!voice.captureBusy) await sendMessage(text);
+  }
+  async function sendMessage(value: string) {
+    if (
+      !session ||
+      lock.current ||
+      !value.trim() ||
+      value.length > session.maxMessageCharacters
+    )
+      return;
+    voice.stopSpeech();
     lock.current = true;
     setBusy(true);
     setError("");
     setCanEditPending(false);
     setOperation("send");
     nearBottom.current = true;
-    const message = pending ?? { key: crypto.randomUUID(), text: text.trim() };
+    const message = pending ?? { key: crypto.randomUUID(), text: value.trim() };
     setPending(message);
     sessionStorage.setItem("simulation-message:" + id, JSON.stringify(message));
     try {
-      setSession(await simulatorApi.send(id, message.key, message.text));
+      const updated = await simulatorApi.send(id, message.key, message.text);
+      setSession(updated);
+      const answer = updated.messages
+        .filter((m) => m.role === "customer")
+        .at(-1);
+      if (answer) voice.speak(answer, true);
       setText("");
       setPending(null);
       sessionStorage.removeItem("simulation-message:" + id);
@@ -643,6 +670,7 @@ export function SimulationChat() {
     setBusy(true);
     setError("");
     setConfirm(false);
+    voice.cancel();
     setOperation("evaluation");
     try {
       setSession(
@@ -672,6 +700,7 @@ export function SimulationChat() {
       </Link>
       <div className="page-intro">
         <h1>{session.title}</h1>
+        <p>Клиент: {session.customerRole}</p>
         <p>Цель: {session.employeeGoal}</p>
         <p>
           {labels[session.status]} ·{" "}
@@ -680,7 +709,41 @@ export function SimulationChat() {
             : "GroqCloud"}
         </p>
         {manager && <p>{session.employeeName}</p>}
+        {!manager && session.status === "active" && (
+          <div className="actions">
+            <span className="status inactive">
+              Осталось сообщений: {session.remainingMessages}
+            </span>
+            <button
+              className="button button-outline"
+              disabled={
+                busy ||
+                voice.captureBusy ||
+                !!pending ||
+                session.messages.length < 3
+              }
+              onClick={() => setConfirm(true)}
+            >
+              Завершить переговоры
+            </button>
+          </div>
+        )}
       </div>
+      {confirm && (
+        <ConfirmationDialog
+          title="Завершить переговоры?"
+          action="Подтвердить завершение"
+          busy={busy}
+          cancel={() => setConfirm(false)}
+          confirm={() => void complete(false)}
+        >
+          <p>
+            Диалог будет закрыт и оценён. Новые сообщения отправить будет
+            нельзя.
+          </p>
+          {!!text.trim() && <p>Неотправленный текст не войдёт в оценку.</p>}
+        </ConfirmationDialog>
+      )}
       {error && (
         <p role="alert" className="notice error">
           {error}
@@ -743,9 +806,60 @@ export function SimulationChat() {
       <section className="panel simulation-chat" aria-label="Переписка">
         <div className="panel-heading">
           <h2>Переговоры</h2>
-          <span className="status inactive">Текстовый режим</span>
+          <span className="status inactive">
+            {voice.mode === "voice" ? "Голосовой режим" : "Текстовый режим"}
+          </span>
         </div>
-        <p className="hint">Голосовой режим появится в следующем обновлении.</p>
+        <div className="voice-playback">
+          <label>
+            Русский голос
+            <select
+              aria-label="Русский голос"
+              value={voice.voiceURI}
+              onChange={(e) => voice.setVoiceURI(e.target.value)}
+              disabled={!voice.voices.length}
+            >
+              <option value="">Автоматический выбор</option>
+              {voice.voices.map((v) => (
+                <option value={v.voiceURI} key={v.voiceURI}>
+                  {v.name}
+                </option>
+              ))}
+            </select>
+          </label>
+          <label>
+            Скорость речи
+            <select
+              value={voice.rate}
+              onChange={(e) => voice.setRate(Number(e.target.value))}
+            >
+              {[0.8, 1, 1.2].map((rate) => (
+                <option key={rate} value={rate}>
+                  {rate}×
+                </option>
+              ))}
+            </select>
+          </label>
+          <button
+            className="button button-outline"
+            disabled={voice.state !== "speaking"}
+            onClick={voice.stopSpeech}
+          >
+            Остановить озвучивание
+          </button>
+        </div>
+        {(!voice.speechAvailable || !voice.voices.length) && (
+          <p className="hint">
+            Русская озвучка недоступна. Установите русский голос в системе;
+            текстовый диалог работает.
+          </p>
+        )}
+        {voice.state === "speaking" && <p role="status">Клиент говорит…</p>}
+        {voice.error && (
+          <p className="notice error" role="alert">
+            {voice.error}
+          </p>
+        )}
         <div
           ref={messages}
           onScroll={() => {
@@ -772,6 +886,22 @@ export function SimulationChat() {
               </strong>
               <p>{m.content}</p>
               <small>{date(m.createdAtUtc)}</small>
+              {m.role === "customer" && (
+                <button
+                  className="message-listen"
+                  aria-label={"Прослушать сообщение #" + m.sequenceNumber}
+                  disabled={
+                    voice.captureBusy ||
+                    !voice.voices.length ||
+                    !voice.speechAvailable
+                  }
+                  onClick={() => voice.speak(m)}
+                >
+                  {voice.speakingId === m.id
+                    ? "Повторить озвучивание"
+                    : "Прослушать"}
+                </button>
+              )}
             </article>
           ))}
           {busy && (
@@ -785,23 +915,107 @@ export function SimulationChat() {
         </div>
         {!manager && session.status === "active" && (
           <>
-            <p>Осталось сообщений: {session.remainingMessages}</p>
             {session.remainingMessages === 0 && (
               <p className="notice">
                 Лимит сообщений достигнут. Завершите переговоры, чтобы получить
                 оценку.
               </p>
             )}
-            <div className="actions">
+            <div className="voice-mode" role="group" aria-label="Режим общения">
+              <button
+                className="button button-primary"
+                aria-pressed={voice.mode === "voice"}
+                disabled={busy || !!pending}
+                onClick={() => voice.switchMode("voice")}
+              >
+                Голос
+              </button>
               <button
                 className="button button-outline"
-                disabled
-                title="Будет доступно после реализации голосового режима"
+                aria-pressed={voice.mode === "text"}
+                disabled={busy}
+                onClick={() => voice.switchMode("text")}
               >
-                Микрофон · скоро
+                Текст
               </button>
-              <span className="hint">Режим: текст</span>
             </div>
+            {voice.mode === "voice" && (
+              <section className="voice-controls" aria-label="Запись реплики">
+                <p className="hint">
+                  Для распознавания речи аудиозапись отправляется внешнему
+                  ИИ-провайдеру. В истории переговоров сохраняется текстовая
+                  расшифровка.
+                </p>
+                {voice.settings?.provider === "Fake" && (
+                  <p className="notice">
+                    Тестовое распознавание · FakeAudioTranscriptionService.
+                    Возвращается демонстрационная фраза.
+                  </p>
+                )}
+                <label className="designer-check">
+                  <input
+                    type="checkbox"
+                    checked={voice.confirmText}
+                    disabled={voice.captureBusy || busy}
+                    onChange={(e) => voice.setConfirmText(e.target.checked)}
+                  />
+                  Подтверждать текст перед отправкой
+                </label>
+                {voice.settings && (
+                  <p className="hint">
+                    Реплика: {voice.settings.minSeconds}–
+                    {voice.settings.maxSeconds} сек., до{" "}
+                    {Math.round(voice.settings.maxAudioBytes / 1024 / 1024)}{" "}
+                    МиБ.
+                  </p>
+                )}
+                {voice.state === "recording" ? (
+                  <>
+                    <p role="status">
+                      ● Идёт запись: {voice.seconds.toFixed(1)} сек.
+                    </p>
+                    <button
+                      className="button button-danger microphone-button"
+                      onClick={voice.stop}
+                    >
+                      Остановить запись
+                    </button>
+                  </>
+                ) : (
+                  <button
+                    className="button button-primary microphone-button"
+                    disabled={
+                      !voice.settings ||
+                      busy ||
+                      !!pending ||
+                      !!text.trim() ||
+                      voice.captureBusy ||
+                      session.remainingMessages === 0
+                    }
+                    onClick={() => void voice.start()}
+                  >
+                    Начать запись
+                  </button>
+                )}
+                {voice.state === "requesting" && (
+                  <p role="status">Ожидаем разрешение на микрофон…</p>
+                )}
+                {voice.state === "stopping" && (
+                  <p role="status">Завершаем запись…</p>
+                )}
+                {voice.state === "transcribing" && (
+                  <p role="status">Распознаём вашу речь…</p>
+                )}
+                {voice.captureBusy && (
+                  <button
+                    className="button button-outline"
+                    onClick={voice.cancel}
+                  >
+                    Отменить запись
+                  </button>
+                )}
+              </section>
+            )}
             <form className="form" onSubmit={send}>
               <label>
                 Ваше сообщение
@@ -811,7 +1025,10 @@ export function SimulationChat() {
                   required
                   value={text}
                   disabled={
-                    busy || !!pending || session.remainingMessages === 0
+                    busy ||
+                    voice.captureBusy ||
+                    !!pending ||
+                    session.remainingMessages === 0
                   }
                   onChange={(e) => setText(e.target.value)}
                 />
@@ -822,7 +1039,11 @@ export function SimulationChat() {
               <button
                 className="button button-primary"
                 disabled={
-                  busy || !text.trim() || session.remainingMessages === 0
+                  busy ||
+                  voice.captureBusy ||
+                  !text.trim() ||
+                  text.length > session.maxMessageCharacters ||
+                  session.remainingMessages === 0
                 }
               >
                 {pending ? "Повторить отправку" : "Отправить сообщение"}
@@ -846,35 +1067,6 @@ export function SimulationChat() {
               >
                 Изменить неотправленное сообщение
               </button>
-            )}
-
-            <button
-              className="button button-outline"
-              disabled={busy || !!pending || session.messages.length < 3}
-              onClick={() => setConfirm(true)}
-            >
-              Завершить переговоры
-            </button>
-            {confirm && (
-              <div className="notice">
-                <p>
-                  Завершить диалог и получить оценку? Новые сообщения отправить
-                  будет нельзя.
-                </p>
-                <button
-                  className="button button-primary"
-                  disabled={busy}
-                  onClick={() => void complete(false)}
-                >
-                  Подтвердить завершение
-                </button>{" "}
-                <button
-                  className="button button-outline"
-                  onClick={() => setConfirm(false)}
-                >
-                  Продолжить диалог
-                </button>
-              </div>
             )}
           </>
         )}
